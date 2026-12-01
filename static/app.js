@@ -87,18 +87,26 @@ $('#steps').onclick = e => { const s=e.target.closest('.step'); if(s) show(s.dat
 
 /* ---------- jobs ---------- */
 async function loadJobs(){ try{ JOBS = await api('/api/jobs'); }catch(e){ toast(e.message,'bad'); } renderJobs(); }
+function dashboardDay(){
+  try { const parts=new Intl.DateTimeFormat('en-CA',{timeZone:ME?.settings?.timezone || 'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()); const p=Object.fromEntries(parts.map(x=>[x.type,x.value])); return p.year+'-'+p.month+'-'+p.day; }
+  catch(e){ return new Date().toISOString().slice(0,10); }
+}
+function matchesStatus(j,s,day){
+  return s==='all' || (s==='today' ? j.email_status==='Sent' && j.sent_date===day : s==='ready' ? j.email_status!=='Sent' && !!j.recruiter_email && !j.hold : s==='held' ? !!j.hold && !!j.recruiter_email : s==='Sent' ? j.email_status==='Sent' : j.email_status!=='Sent');
+}
 function renderJobs(){
   const unsent = JOBS.filter(j=>j.email_status!=='Sent' && j.recruiter_email && !j.hold).length;
   const sent = JOBS.filter(j=>j.email_status==='Sent').length;
   const hi = JOBS.filter(j=>j.priority==='High').length;
   const avg = JOBS.length ? Math.round(JOBS.reduce((a,j)=>a+(+j.job_match_score||0),0)/JOBS.length) : 0;
   const held = JOBS.filter(j=>j.hold && j.recruiter_email).length;
-  renderStats([['Total jobs',JOBS.length,'','--a1'],['Ready to send',unsent,'','--a2'],['Held for review',held,'','--warn'],['Sent',sent,'','--green'],['High priority',hi,'','--hot'],['Avg match',avg,'%','--a1']]);
+  const day=dashboardDay(), today=JOBS.filter(j=>matchesStatus(j,'today',day)).length;
+  renderStats([['Total jobs',JOBS.length,'','--a1','all'],['Sent today',today,'','--green','today'],['Ready to send',unsent,'','--a2','ready'],['Held for review',held,'','--warn','held'],['Total sent',sent,'','--green','Sent'],['High priority',hi,'','--hot','high'],['Avg match',avg,'%','--a1','']]);
   $('#a-send').dataset.n = unsent;
   renderRunButtons();
 
   const q = filt.q.toLowerCase();
-  let rows = JOBS.filter(j => (filt.s==='all' || (filt.s==='held' ? !!j.hold : (filt.s==='Sent') === (j.email_status==='Sent'))) &&
+  let rows = JOBS.filter(j => matchesStatus(j,filt.s,day) &&
     (!filt.p || j.priority===filt.p) &&
     (!q || [j.company,j.job_title,j.recruiter_name,j.recruiter_email,j.location].join(' ').toLowerCase().includes(q)));
   const pages = Math.max(1, Math.ceil(rows.length/PAGE)); if(filt.page>pages) filt.page=pages;
@@ -117,6 +125,12 @@ function renderJobs(){
   onJobs();
   $('#pager').innerHTML = `<span>${rows.length} job(s)</span><span class="row"><button class="btn sm ghost" data-pg="-1" ${filt.page<=1?'disabled':''}>‹ Prev</button>${filt.page}/${pages}<button class="btn sm ghost" data-pg="1" ${filt.page>=pages?'disabled':''}>Next ›</button></span>`;
 }
+$('#stats').onclick = e => {
+  const b=e.target.closest('[data-kpi]'); if(!b) return;
+  filt.s=b.dataset.kpi==='high'?'all':b.dataset.kpi; filt.p=b.dataset.kpi==='high'?'High':''; filt.q=''; filt.page=1;
+  $('#f-prio').value=filt.p; $('#f-q').value=''; $('#f-status button').forEach(x=>x.classList.toggle('on',x.dataset.s===filt.s)); renderJobs();
+  $('#stats [data-kpi="'+b.dataset.kpi+'"]')?.focus({preventScroll:true});
+};
 $('#f-status').onclick = e => { const b=e.target.closest('button'); if(!b) return; filt.s=b.dataset.s; filt.page=1; $$('#f-status button').forEach(x=>x.classList.toggle('on',x===b)); renderJobs(); };
 $('#f-prio').onchange = e => { filt.p=e.target.value; filt.page=1; renderJobs(); };
 $('#f-q').oninput = e => { filt.q=e.target.value; filt.page=1; renderJobs(); };
@@ -218,7 +232,7 @@ $('#q-discard').onclick = async () => { if(!confirm(`Throw away ${QUEUED} unchec
 
 const shown = new Map();
 function renderStats(items){
-  $('#stats').innerHTML = items.map(([l,v,suf,tone])=>`<div class="stat glass" style="--tone:var(${tone})"><div class="l">${l}</div><div class="v">${shown.get(l)??0}${suf}</div></div>`).join('');
+  $('#stats').innerHTML = items.map(([l,v,suf,tone,k])=>{const active=k==='high'?filt.p==='High'&&filt.s==='all':k===filt.s&&!filt.p; const inner=`<div class="l">${l}</div><div class="v">${shown.get(l)??0}${suf}</div>`; return k?`<button type="button" class="stat glass kpi ${active?'selected':''}" data-kpi="${k}" aria-pressed="${active}" style="--tone:var(${tone})">${inner}</button>`:`<div class="stat glass" style="--tone:var(${tone})">${inner}</div>`;}).join('');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   $$('#stats .v').forEach((el,i) => {
     const [l,v,suf] = items[i], from = shown.get(l)??0, t0 = performance.now(); shown.set(l,v);
