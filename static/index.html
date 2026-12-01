@@ -294,6 +294,7 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<link rel="stylesheet" href="/static/glass-v2.css">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -309,6 +310,7 @@ a.btn{text-decoration:none;color:var(--text)}
 
 <!-- ============ LOGIN ============ -->
 <section id="login" hidden>
+<div class="login-intro"><span class="overline">YOUR CAREER, IN MOTION</span><h2>Smarter outreach.<br><em>Better opportunities.</em></h2><p>Your personal workspace for discovering roles, preparing tailored applications, and tracking follow-ups.</p></div>
   <button class="icon-btn login-theme" data-theme-toggle aria-label="Switch light / dark mode"></button>
   <div class="login-card glass">
     <span class="logo big" data-logo></span>
@@ -357,6 +359,7 @@ a.btn{text-decoration:none;color:var(--text)}
 <main>
 <!-- DASHBOARD -->
 <section class="view on" id="v-dash">
+<header class="workspace-head"><div><span class="overline">YOUR OUTREACH WORKSPACE</span><h1>Make every application count.</h1><p>Discover opportunities, send thoughtful outreach, and track what happens next.</p></div><span class="workspace-stamp">COMMAND CENTER</span></header>
   <div class="panel setup" id="setup" hidden>
     <div class="ph"><h2>Finish setup</h2><span class="sub" id="setup-n"></span></div>
     <div class="pb"><div class="steps" id="steps"></div></div>
@@ -364,7 +367,7 @@ a.btn{text-decoration:none;color:var(--text)}
 
   <div class="panel hero" id="hero">
     <div class="radar" aria-hidden="true"></div>
-    <div class="txt"><h2 id="hero-title">LinkedIn job search</h2><div class="sub" id="hero-sub">Searches HarvestAPI, keeps only posts that match your search phrases.</div></div>
+    <div class="txt"><div class="mini-label">AUTOMATED DISCOVERY</div><h2 id="hero-title">LinkedIn job search</h2><div class="sub" id="hero-sub">Searches HarvestAPI, keeps only posts that match your search phrases.</div></div>
     <button class="btn primary lg" id="a-search" data-run="search">Start search</button>
     <div class="queue" id="queue" hidden>
       <span id="queue-text"></span>
@@ -388,8 +391,8 @@ a.btn{text-decoration:none;color:var(--text)}
     <div id="fu-rows"></div>
   </div>
 
-  <div class="panel">
-    <div class="ph">
+  <div class="panel opportunities-panel">
+    <div class="ph"><div class="opp-title"><div class="mini-label">YOUR PIPELINE</div><h2>Applications</h2></div>
       <div class="toolbar">
         <div class="seg" id="f-status"><button data-s="all" class="on">All</button><button data-s="Not Sent">Not sent</button><button data-s="held">Held</button><button data-s="Sent">Sent</button></div>
         <select id="f-prio" aria-label="Priority"><option value="">Any priority</option><option>High</option><option>Medium</option><option>Low</option></select>
