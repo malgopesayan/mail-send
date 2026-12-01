@@ -141,6 +141,11 @@ $('#jobs').onclick = async e => {
   const tr = e.target.closest('tr[data-id]'); if(tr) openJob(tr.dataset.id);
 };
 async function sendOne(id, btn){
+  const multi=JOBS.find(x=>x.id===id);
+  if(multi && (multi.recruiter_email.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g)||[]).length>1){
+    if(!confirm('Split this job into individual recruiter drafts? Review and send each separately.')) return false;
+    return busy(btn,async()=>{try{await api('/api/jobs/'+id+'/split-recipients',{method:'POST'});await loadJobs();toast('Separate drafts created. Review and send each.','good');}catch(e){toast(e.message,'bad');}return false;});
+  }
   const job = JOBS.find(x=>x.id===id);
   if (job?.hold && !confirm(`This job is held: ${job.hold}\n\nSend it to ${job.recruiter_email} anyway?`)) return false;
   return busy(btn, async()=>{
@@ -275,6 +280,11 @@ async function upload(files){ files = files.filter(f=>f.type.startsWith('image/'
   for(let i=0;i<files.length;i+=4){ const fd=new FormData(); files.slice(i,i+4).forEach(f=>fd.append('files',f));
     try{ const r=await api('/api/screenshots',{method:'POST',body:fd}); ok+=r.uploaded.length; skipped.push(...r.skipped);}catch(e){ toast(e.message,'bad'); } }
   if(ok) toast(`${ok} uploaded`,'good'); if(skipped.length) toast('Skipped: '+skipped.join('; '),'bad'); loadShots(); }
+
+$('#post-extract').onclick = () => busy($('#post-extract'), async()=>{
+  const text=$('#post-text').value.trim(); if(text.length<20) return toast('Paste a complete job post','bad');
+  try{const r=await api('/api/uploads/text',{method:'POST',body:{text}});$('#post-text').value='';await loadJobs();toast(r.added+' draft(s) created','good');show('dash');}catch(e){toast(e.message,'bad');}
+});
 
 /* ---------- schedule ---------- */
 const MODES = [['search','Find jobs'],['send','Read screenshots + send'],['both','Everything'],['boards','Company boards']];

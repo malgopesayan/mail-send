@@ -178,7 +178,7 @@ def new_row(f: dict, **extra) -> dict:
     if priority not in ("High", "Medium", "Low") and not priority.upper().startswith("REVIEW"):
         priority = ""
     return {
-        "recruiter_email": line(f.get("recruiter_email"), 200),
+        "recruiter_email": line(", ".join(recipient_addresses(f.get("recruiter_email"))) or f.get("recruiter_email"), 2000),
         "recruiter_name": line(f.get("recruiter_name"), 120), "company": line(f.get("company"), 160),
         "job_title": line(f.get("job_title"), 160), "location": line(f.get("location"), 120),
         "job_match_score": ai.safe_score(f.get("job_match_score")), "priority": priority,
@@ -188,6 +188,25 @@ def new_row(f: dict, **extra) -> dict:
         "stage": "new", "follow_up_sent": None, "replied_date": None, "apply_url": "", "post_text": "",
         "resume_id": "", "tailored": None, "notes": "",
         "source": "screenshot", "source_screenshot": "", "linkedin_url": "", "posted_date": None, **extra}
+
+
+def recipient_addresses(value) -> list[str]:
+    raw = ", ".join(map(str, value)) if isinstance(value, list) else str(value or "")
+    return list(dict.fromkeys(x.lower() for x in matching.ANY_EMAIL_RE.findall(raw) if EMAIL_RE.fullmatch(x)))
+
+
+def recipient_rows(row: dict, cand: dict, profile: str, source_text: str = "") -> list[dict]:
+    addresses = recipient_addresses(row.get("recruiter_email"))
+    if not addresses:
+        return [row]
+    out = []
+    for address in addresses:
+        item = {**row, "recruiter_email": address}
+        if len(addresses) > 1:
+            item["needs_review"] = "; ".join(filter(None, [row.get("needs_review"), "Multiple recipients: review this individual draft", *matching.draft_problems(item, cand, source_text, profile)]))
+            item["reviewed"] = False
+        out.append(item)
+    return out
 
 
 def signature(r: dict) -> tuple:
@@ -369,10 +388,7 @@ def judge_post(ctx, tag, item, f, content, keywords, strict, exclude, locations,
     s = ctx.settings
     if f.get("is_job_post") is not True:
         return "not a job post"
-    email = str(f.get("recruiter_email") or "").strip()
-    if email and not matching.email_in_text(email, content):
-        ctx.log(f"{tag} ⚠ AI returned an email that is not in the post — discarded", "warn")
-        email = ""
+    email = ", ".join(x for x in recipient_addresses(f.get("recruiter_email")) if matching.email_in_text(x, content))
     f["recruiter_email"] = email
     if s["require_contact"] and (not email or f.get("is_direct_listing") is False):
         return "no direct recruiter email"
@@ -390,13 +406,14 @@ def judge_post(ctx, tag, item, f, content, keywords, strict, exclude, locations,
     row = new_row(f, source="linkedin", linkedin_url=item.get("url") or "", posted_date=item.get("posted"),
                   post_text=content[:4000])
     row["recruiter_name"] = row["recruiter_name"] or item.get("author") or ""
-    if signature(row) in sigs:
-        return "duplicate"
     problems = matching.draft_problems(row, ctx.cand, content, ctx.profile)
     row["needs_review"] = "; ".join(problems)
-    db.add_job(ctx.uid, row)
-    sigs.add(signature(row))
-    ctx.stats["added"] += 1
+    rows = [x for x in recipient_rows(row, ctx.cand, ctx.profile, content) if signature(x) not in sigs]
+    if not rows:
+        return "duplicate"
+    db.add_jobs(ctx.uid, rows)
+    sigs.update(signature(x) for x in rows)
+    ctx.stats["added"] += len(rows)
     ctx.log(f"{tag} {'🛡 held for review:' if problems else '✅'} {row['company'] or '?'} | "
             f"{row['job_title'] or '?'} | score {score}", "warn" if problems else "success")
     return ""
@@ -439,11 +456,11 @@ def step_process(ctx: Ctx):
             continue
         row = new_row(fields, source="screenshot", source_screenshot=shown)
         problems = matching.draft_problems(row, ctx.cand, "", ctx.profile)
-        if row["recruiter_email"] and not EMAIL_RE.match(row["recruiter_email"]):
+        if row["recruiter_email"] and not recipient_addresses(row["recruiter_email"]):
             problems.append("recruiter email looks malformed")
         row["needs_review"] = "; ".join(problems)
         try:
-            db.add_job(ctx.uid, row)
+            db.add_jobs(ctx.uid, recipient_rows(row, ctx.cand, ctx.profile))
         except Exception as exc:  # noqa: BLE001
             ctx.log(f"{tag} ❌ couldn't save ({exc}) — left in storage", "fail")
             ctx.stats["failed"] += 1

@@ -154,6 +154,33 @@ def add_job(uid: str, row: dict) -> str:
     return ref.id
 
 
+def add_jobs(uid: str, rows: list[dict]) -> list[str]:
+    if len(rows) > 100:
+        raise ValueError("Too many recipients in one post")
+    batch = fs().batch()
+    ids = []
+    for row in rows:
+        ref = _jobs(uid).document()
+        batch.set(ref, {**row, "created_at": now_iso()})
+        ids.append(ref.id)
+    batch.commit()
+    return ids
+
+
+def split_job(uid: str, job_id: str, rows: list[dict]) -> list[str]:
+    if not rows or len(rows) > 100:
+        raise ValueError("Invalid recipient count")
+    batch = fs().batch()
+    ids = [job_id]
+    batch.update(_jobs(uid).document(job_id), rows[0])
+    for row in rows[1:]:
+        ref = _jobs(uid).document()
+        batch.set(ref, {**row, "created_at": now_iso()})
+        ids.append(ref.id)
+    batch.commit()
+    return ids
+
+
 def update_job(uid: str, job_id: str, fields: dict) -> None:
     _jobs(uid).document(job_id).update(fields)
 

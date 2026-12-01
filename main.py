@@ -521,6 +521,54 @@ def _job_view(uid: str, job_id: str) -> dict:
     return _with_hold(db.get_job(uid, job_id), int(s["min_score"]), safety.mailed_for(uid, jobs), s.get("blocklist"))
 
 
+class TextUpload(BaseModel):
+    text: str = Field(min_length=20, max_length=4000)
+
+
+@app.post("/api/uploads/text")
+def upload_text(body: TextUpload, u: dict = Depends(current_user)):
+    uid = u["uid"]
+    ctx = pipeline.Ctx(uid, pipeline.state_for(uid))
+    if not ctx.llm.ready():
+        raise HTTPException(400, ctx.llm.missing_message())
+    try:
+        f = ai.extract_from_post(ctx.llm, body.text, ctx.profile or "(no profile)", ctx.cand, ctx.user.get("keywords") or [])
+    except Exception:
+        raise HTTPException(502, "AI could not read this post. Please retry.")
+    if f.get("is_job_post") is not True:
+        raise HTTPException(400, "No job post detected")
+    f["recruiter_email"] = ", ".join(x for x in pipeline.recipient_addresses(f.get("recruiter_email")) if matching.email_in_text(x, body.text))
+    row = pipeline.new_row(f, source="text", post_text=body.text)
+    row["needs_review"] = "; ".join(matching.draft_problems(row, ctx.cand, body.text, ctx.profile))
+    sigs = {pipeline.signature(x) for x in db.list_jobs(uid)}
+    rows = [x for x in pipeline.recipient_rows(row, ctx.cand, ctx.profile, body.text) if pipeline.signature(x) not in sigs]
+    if not rows:
+        raise HTTPException(409, "This job is already in your dashboard")
+    return {"added": len(db.add_jobs(uid, rows))}
+
+
+@app.post("/api/jobs/{job_id}/split-recipients")
+def split_recipients(job_id: str, u: dict = Depends(current_user)):
+    uid = u["uid"]
+    with pipeline.send_lock(uid):
+        job = db.get_job(uid, job_id)
+        if not job:
+            raise HTTPException(404, "No such job")
+        if job.get("email_status") == "Sent" or job.get("sent_to"):
+            raise HTTPException(409, "Already sent; cannot split")
+        addresses = pipeline.recipient_addresses(job.get("recruiter_email"))
+        if len(addresses) < 2:
+            raise HTTPException(400, "No multiple valid addresses found")
+        if job.get("tailored"):
+            raise HTTPException(409, "Remove the tailored attachment before splitting")
+        user = db.get_user(uid)
+        clean = {k:v for k,v in job.items() if k not in ("id", "created_at")}
+        rows = pipeline.recipient_rows(clean, user["candidate"], user.get("profile_text") or "", job.get("post_text") or "")
+        for row in rows:
+            row["send_error"] = ""
+        return {"ids": db.split_job(uid, job_id, rows)}
+
+
 @app.get("/api/jobs")
 def jobs(u: dict = Depends(current_user)):
     rows = db.list_jobs(u["uid"])
@@ -600,6 +648,8 @@ def send_one(job_id: str, u: dict = Depends(current_user)):
     try:
         with pipeline.send_lock(uid):
             job = db.get_job(uid, job_id)
+            if not job or job.get("email_status") == "Sent":
+                raise safety.SendBlocked("already sent or removed")
             pipeline.send_job(uid, job, sender, ctx.resume_for(job), user)
     except safety.SendBlocked as exc:
         raise HTTPException(409, f"Not sent: {exc}")
