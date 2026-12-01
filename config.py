@@ -61,8 +61,8 @@ MAX_RESUMES = 5
 MAX_TAILORED_FILES = 40
 
 # --- Sending safety ---
-DEFAULT_DAILY_CAP = int(env("DAILY_CAP", "150"))
-WARMUP_START = int(env("WARMUP_START", "50"))      # mails allowed on the first sending day
+DEFAULT_DAILY_CAP = int(env("DAILY_CAP", "200"))
+WARMUP_START = int(env("WARMUP_START", "100"))      # mails allowed on the first sending day
 WARMUP_STEP = int(env("WARMUP_STEP", "10"))         # extra per later sending day
 
 # --- Company job boards ---
