@@ -637,8 +637,8 @@ def send_one(job_id: str, u: dict = Depends(current_user)):
         raise HTTPException(404, "No such job")
     if not pipeline.EMAIL_RE.match((job.get("recruiter_email") or "").strip()):
         raise HTTPException(400, "This job has no valid recruiter email — edit it first.")
-    if pipeline.state_for(uid).running:
-        raise HTTPException(409, "A run is in progress — stop it or wait before sending by hand")
+    # Manual sends can run alongside background search/extraction.
+    # The per-user send lock below serializes delivery with scheduled/batch sends.
     user, sec = db.get_user(uid), db.get_secrets(uid)
     try:
         sender = pipeline.make_sender(sec, user)
@@ -650,6 +650,7 @@ def send_one(job_id: str, u: dict = Depends(current_user)):
             job = db.get_job(uid, job_id)
             if not job or job.get("email_status") == "Sent":
                 raise safety.SendBlocked("already sent or removed")
+            user = db.get_user(uid)
             pipeline.send_job(uid, job, sender, ctx.resume_for(job), user)
     except safety.SendBlocked as exc:
         raise HTTPException(409, f"Not sent: {exc}")
