@@ -14,7 +14,7 @@ from pypdf import PdfReader
 
 import config
 import matching
-from llm import LLM
+from llm import LLM, json_object
 
 MAX_IMAGE_DIMENSION = 1568
 RETRY_BACKOFF_SECONDS = 3
@@ -24,18 +24,7 @@ RETRY_BACKOFF_SECONDS = 3
 
 def parse_json(text: str) -> dict:
     """Tolerant JSON parse: strips <think> blocks, code fences and prose around the object."""
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
-    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        m = re.search(r"\{.*\}", text, flags=re.S)
-        if m:
-            try:
-                return json.loads(m.group(0))
-            except json.JSONDecodeError:
-                pass
-    return {}
+    return json_object(text) or {}
 
 
 def is_quota_error(exc: Exception) -> bool:
@@ -373,9 +362,9 @@ def extract_with_retries(llm: LLM, raw: bytes, log, profile: str, cand: dict, wa
 
 
 def extract_from_post(llm: LLM, post_text: str, profile: str, cand: dict, roles: list[str], manual: bool = False) -> dict:
-    messages = build_post_messages(profile, cand, post_text[:4000], roles, manual=manual)
+    messages = build_post_messages(profile[:5000], cand, post_text[:4000], roles, manual=manual)
     out = llm.complete("chat", messages,
-                       temperature=0.2, max_tokens=2048 if manual else 1024, json_mode=True)
+                       temperature=0.2, max_tokens=2048, json_mode=True, required_keys=("is_job_post",))
     data = parse_json(out)
     if not isinstance(data, dict) or "is_job_post" not in data:
         raise BadOutput("the AI reply was not readable JSON")

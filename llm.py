@@ -7,6 +7,8 @@ provider = "auto"   -> Groq first; when every Groq key errors, switch to NVIDIA.
                        so the rest of the run doesn't waste time on a dead provider.
 """
 import time
+import json
+import re
 from typing import Callable
 
 from groq import Groq
@@ -18,6 +20,20 @@ PROVIDERS = ("auto", "groq", "nvidia")
 GROQ_COOLDOWN = 90          # seconds to skip Groq after all its keys failed (auto mode)
 
 _groq_dead_until: dict[str, float] = {}     # per-user cooldown, keyed by uid
+
+
+def json_object(text):
+    cleaned = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I)
+    decoder = json.JSONDecoder()
+    cleaned = cleaned.strip()
+    for match in re.finditer(r"\{", cleaned):
+        try:
+            value, _ = decoder.raw_decode(cleaned[match.start():])
+            if isinstance(value, dict):
+                return value
+        except json.JSONDecodeError:
+            continue
+    return None
 
 
 class LLMError(Exception):
@@ -74,7 +90,7 @@ class LLM:
         return "Add a Groq or NVIDIA API key in Settings first."
 
     # --------------------------------------------------------- the call ----
-    def complete(self, kind: str, messages, *, temperature=0.3, max_tokens=1024, json_mode=False) -> str:
+    def complete(self, kind: str, messages, *, temperature=0.3, max_tokens=1024, json_mode=False, required_keys=()) -> str:
         """kind = 'chat' | 'vision'. `messages` may be a list, or a function(provider) -> list
         (needed for images, which NVIDIA wants smaller)."""
         order = self.order()
@@ -86,6 +102,16 @@ class LLM:
             try:
                 text = (self._groq if name == "groq" else self._nvidia)(
                     kind, msgs, temperature, max_tokens, json_mode)
+                if json_mode:
+                    obj = json_object(text)
+                    if not obj or any(k not in obj for k in required_keys):
+                        self.log(f"  ⚠ {name.upper()} returned invalid JSON; retrying once", "warn")
+                        text = (self._groq if name == "groq" else self._nvidia)(
+                            kind, msgs, temperature, max_tokens, json_mode)
+                        obj = json_object(text)
+                    if not obj or any(k not in obj for k in required_keys):
+                        raise LLMError("invalid or incomplete JSON")
+                    text = json.dumps(obj, ensure_ascii=False)
                 if self.last_used and self.last_used != name:
                     self.log(f"  ↪ using {name.upper()}", "muted")
                 self.last_used = name
@@ -119,5 +145,5 @@ class LLM:
         r = nvidia_client(self.nvidia_key).chat.completions.create(
             model=self.models[("nvidia", kind)], messages=messages,
             temperature=temperature, max_tokens=max_tokens,
-            extra_body={"chat_template_kwargs": {"enable_thinking": self.nvidia_thinking}})
+            extra_body={"chat_template_kwargs": {"enable_thinking": self.nvidia_thinking and not json_mode}})
         return r.choices[0].message.content or ""
