@@ -283,7 +283,7 @@ async function upload(files){ files = files.filter(f=>f.type.startsWith('image/'
 
 $('#post-extract').onclick = () => busy($('#post-extract'), async()=>{
   const text=$('#post-text').value.trim(); if(text.length<20) return toast('Paste a complete job post','bad');
-  try{const r=await api('/api/uploads/text',{method:'POST',body:{text}});$('#post-text').value='';await loadJobs();toast(r.added+' draft(s) created','good');show('dash');}catch(e){toast(e.message,'bad');}
+  try{const r=await api('/api/uploads/text',{method:'POST',body:{text}});$('#post-text').value='';await loadJobs();toast(r.added+' draft(s) created'+(r.repaired?' · '+r.repaired+' repaired':''),'good');show('dash');}catch(e){toast(e.message,'bad');}
 });
 
 /* ---------- schedule ---------- */

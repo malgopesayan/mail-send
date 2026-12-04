@@ -532,7 +532,9 @@ def upload_text(body: TextUpload, u: dict = Depends(current_user)):
     if not ctx.llm.ready():
         raise HTTPException(400, ctx.llm.missing_message())
     try:
-        f = ai.extract_from_post(ctx.llm, body.text, ctx.profile or "(no profile)", ctx.cand, ctx.user.get("keywords") or [])
+        f = ai.extract_from_post(ctx.llm, body.text, ctx.profile or "(no profile)", ctx.cand, ctx.user.get("keywords") or [], manual=True)
+    except ai.BadOutput:
+        raise HTTPException(502, "AI could not generate a complete job draft. Please retry.")
     except Exception:
         raise HTTPException(502, "AI could not read this post. Please retry.")
     if f.get("is_job_post") is not True:
@@ -540,11 +542,27 @@ def upload_text(body: TextUpload, u: dict = Depends(current_user)):
     f["recruiter_email"] = ", ".join(x for x in pipeline.recipient_addresses(f.get("recruiter_email")) if matching.email_in_text(x, body.text))
     row = pipeline.new_row(f, source="text", post_text=body.text)
     row["needs_review"] = "; ".join(matching.draft_problems(row, ctx.cand, body.text, ctx.profile))
-    sigs = {pipeline.signature(x) for x in db.list_jobs(uid)}
-    rows = [x for x in pipeline.recipient_rows(row, ctx.cand, ctx.profile, body.text) if pipeline.signature(x) not in sigs]
-    if not rows:
-        raise HTTPException(409, "This job is already in your dashboard")
-    return {"added": len(db.add_jobs(uid, rows))}
+    if not row["email_subject"].strip() or not row["email_body"].strip():
+        raise HTTPException(502, "AI returned an empty draft. Please retry.")
+    with pipeline.send_lock(uid):
+        existing = {pipeline.signature(x): x for x in db.list_jobs(uid)}
+        rows = []
+        repaired = 0
+        for item in pipeline.recipient_rows(row, ctx.cand, ctx.profile, body.text):
+            old = existing.get(pipeline.signature(item))
+            if old is None:
+                rows.append(item)
+            elif (old.get("source") == "text" and old.get("email_status") != "Sent"
+                  and not (old.get("email_body") or "").strip()):
+                db.update_job(uid, old["id"], {
+                    "email_subject": item["email_subject"], "email_body": item["email_body"],
+                    "needs_review": "; ".join(filter(None, [item.get("needs_review"), "Regenerated draft: review before sending"])),
+                    "reviewed": False,
+                })
+                repaired += 1
+        if not rows and not repaired:
+            raise HTTPException(409, "This job is already in your dashboard")
+        return {"added": len(db.add_jobs(uid, rows)) if rows else 0, "repaired": repaired}
 
 
 @app.post("/api/jobs/{job_id}/split-recipients")
