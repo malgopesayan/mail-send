@@ -10,7 +10,7 @@ import random
 import sys
 import time
 
-from naukri_bot import settings
+from naukri_bot import settings, web_progress
 from naukri_bot.ai import NvidiaClient
 from naukri_bot.util import logger, setup_logging
 
@@ -55,6 +55,9 @@ def load_cfg(a):
 
 def main(argv=None) -> int:
     a = parse(argv)
+    if a.web_run:
+        web_progress.enable()
+        web_progress.emit("Preparing")
     cfg, db, uid = load_cfg(a)
     if a.headless is not None:
         cfg["run"]["headless"] = a.headless
@@ -145,6 +148,7 @@ def main(argv=None) -> int:
     try:
         logger.info("Browser: %s | saved login: %s | mailbox: %s", "headless" if cfg["run"]["headless"] else "visible window",
                     "yes" if session.has_saved_session(cfg) else "no", mailbox.describe())
+        web_progress.emit("Starting browser")
         driver = create_driver(cfg)
         if a.external_url:
             from types import SimpleNamespace
@@ -163,6 +167,7 @@ def main(argv=None) -> int:
             _report(db, uid, session="saved", last_error="")
             return 0
         if a.web_run:
+            web_progress.emit("Checking login")
             try:
                 bot.ensure_login()
             except NeedLogin:
@@ -170,12 +175,15 @@ def main(argv=None) -> int:
                 return 3  # No job processing yet; the launcher may release the reservation.
             # Keep the cookie-based session, but discard the one-time password.
             cfg["account"]["password"] = ""
+        web_progress.emit("Searching")
         while True:
             bot.run_once()
             logger.info("\n" + bot.summary())
             _report(db, uid, session="saved", last_run=time.strftime("%Y-%m-%d %H:%M"),
                     last_summary=bot.summary().splitlines()[0], last_error="")
             if not cfg["run"]["run_non_stop"] or bot.limit_left() <= 0:
+                web_progress.emit("Counts", **{k: bot.stats[k] for k in ("applied", "skipped", "failed", "dry_run")})
+                web_progress.emit("Finished")
                 break
             wait = random.uniform(*map(float, cfg["run"]["repeat_wait_minutes"])) * 60
             logger.info("Next round in %d min.", wait / 60)
@@ -198,4 +206,11 @@ def _report(db, uid, **fields) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        if "--web-run" not in sys.argv:
+            raise
+        web_progress.enable()
+        web_progress.emit("Error", error=web_progress.classify(exc))
+        sys.exit(1)

@@ -18,6 +18,54 @@ _LOCK = threading.RLock()
 _RUNS = {}
 _ROOT = Path(__file__).resolve().parent
 _TIMEOUT = 1800
+_STAGES = {
+    "Preparing": "Loading account and job settings.",
+    "Starting browser": "Launching Chromium on the server.",
+    "Checking login": "Checking the Naukri login session.",
+    "Searching": "Searching and processing matching jobs.",
+    "Finished": "Browser run finished.",
+}
+_ERRORS = {
+    "sandbox": "Chromium sandbox initialization failed. The host must support the browser sandbox.",
+    "memory": "The browser could not allocate memory. Check Render memory metrics.",
+    "driver_version": "Chromium and ChromeDriver versions do not match.",
+    "driver_missing": "Chromium or ChromeDriver could not be located.",
+    "browser_start": "Chromium exited during startup. Check Render memory and browser compatibility.",
+    "timeout": "A browser operation timed out.",
+    "network": "A network or browser connection failed.",
+    "dependency": "A Python dependency could not be imported.",
+    "unexpected": "The worker encountered an unexpected error.",
+}
+
+
+def _read_events(rec):
+    try:
+        for raw in rec["proc"].stdout:
+            if not raw.startswith(b"NAUKRI_EVENT ") or len(raw) > 4096:
+                continue
+            try:
+                event = json.loads(raw[len(b"NAUKRI_EVENT "):])
+                stage = event.get("stage")
+                with _LOCK:
+                    if stage in _STAGES:
+                        rec["stage"] = stage
+                        rec["events"].append(_STAGES[stage])
+                        if stage == "Searching":
+                            rec["processing"] = True
+                    if stage == "Counts":
+                        rec["counts"] = {k: max(0, min(100000, int(event.get(k, 0))))
+                                         for k in ("applied", "skipped", "failed", "dry_run")}
+                    if stage == "Error" and event.get("error") in _ERRORS:
+                        if not rec.get("error") or rec["error"] in ("unexpected", "browser_start"):
+                            rec["error"] = event["error"]
+                    if stage == "Finished":
+                        rec["finished"] = True
+                    rec["events"] = rec["events"][-20:]
+            except (ValueError, TypeError, AttributeError):
+                continue
+    finally:
+        rec["proc"].stdout.close()
+
 
 
 def available():
@@ -33,6 +81,7 @@ def status(uid):
         enabled = available()
         return {"available": enabled, "running": rec.get("running", False),
                 "prompt_password": rec.get("prompt_password", False),
+                "stage": rec.get("stage", ""), "events": rec.get("events", []), "counts": rec.get("counts", {}),
                 "stopping": rec.get("stopping", False), "state": rec.get("state", "Idle" if enabled else "Unavailable"),
                 "message": rec.get("message", "Ready. Save your Naukri settings before starting."
                                    if enabled else "Server browser unavailable. Deploy the Docker configuration to enable website runs.")}
@@ -57,7 +106,19 @@ def _watch(uid, rec):
     finally:
         # Also clean up any browser subprocesses left behind.
         _kill(proc, signal.SIGKILL)
+    rec["reader"].join(timeout=5)
     with _LOCK:
+        # Release slots when no job processing began or a run completed.
+        # Unknown/interrupted submissions remain reserved.
+        if rec.get("reservation") and not rec["reader"].is_alive() and (not rec.get("processing") or rec.get("finished")):
+            day, used, limit = rec["reservation"]
+            actual = min(limit, rec.get("counts", {}).get("applied", 0))
+            try:
+                current = db.get_user(uid).get("naukri_web_budget") or {}
+                if current.get("day") == day and current.get("reserved") == used + limit:
+                    db.update_user(uid, {"naukri_web_budget": {"day": day, "reserved": used + actual}})
+            except Exception:
+                pass
         if rec.get("stopping"):
             state, msg = "Stopped", "Run stopped. Applications already submitted cannot be undone."
         elif timed_out:
@@ -71,15 +132,6 @@ def _watch(uid, rec):
             except Exception:
                 pass
         elif code == 3:
-            # The child explicitly reports that login failed before any job processing.
-            if rec.get("reservation"):
-                day, used, limit = rec["reservation"]
-                try:
-                    current = db.get_user(uid).get("naukri_web_budget") or {}
-                    if current.get("day") == day and current.get("reserved") == used + limit:
-                        db.update_user(uid, {"naukri_web_budget": {"day": day, "reserved": used}})
-                except Exception:
-                    pass
             rec["prompt_password"] = not rec["had_password"]
             state = "Login needed"
             msg = ("Your Naukri session needs login. Enter your password to continue."
@@ -88,7 +140,11 @@ def _watch(uid, rec):
         elif code == 2:
             state, msg = "Login needed", "Session expired during the run. Some applications may already have been submitted. Start again to log in."
         else:
-            state, msg = "Failed", "Browser run failed. Check server logs and saved settings."
+            state = "Failed"
+            reason = _ERRORS.get(rec.get("error"))
+            if code in (-9, 137):
+                reason = "Worker was killed. Check Render memory metrics for a possible out-of-memory event."
+            msg = f"{rec.get('stage', 'Preparing')}: {reason or 'Worker exited unexpectedly.'} (exit {code})"
         rec.update(running=False, stopping=False, state=state, message=msg)
         rec.pop("proc", None)
 
@@ -105,10 +161,10 @@ def start(uid, dry_run, password=None):
         if not username:
             raise HTTPException(400, "Save your Naukri username first.")
         root = Path(web_data_dir(uid, username))
-        if not password and not (root / "session.json").is_file():
-            raise HTTPException(428, "Naukri login required. Enter your password for this run.")
         if not cfg["keywords"]:
             raise HTTPException(400, "Save at least one job keyword first.")
+        if not password and not (root / "session.json").is_file():
+            raise HTTPException(428, "Naukri login required. Enter your password for this run.")
         dry_run = dry_run or bool(cfg["dry_run"])
         # Reserve a conservative application allowance in Firestore before launching.
         # This survives ephemeral disk loss; an interrupted run consumes its reserved slots.
@@ -132,7 +188,7 @@ def start(uid, dry_run, password=None):
         proc = None
         try:
             proc = subprocess.Popen(args, cwd=_ROOT, env=env, stdin=subprocess.PIPE,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
             # Private pipe, never command-line arguments, environment variables or database.
             with proc.stdin:
                 proc.stdin.write((json.dumps({"password": password or ""}) + "\n").encode("utf-8"))
@@ -145,8 +201,11 @@ def start(uid, dry_run, password=None):
             raise HTTPException(503, "Could not start the browser worker.")
         rec = {"proc": proc, "running": True, "stopping": False, "state": "Running",
                "had_password": bool(password), "reservation": None if dry_run else (day, used, limit),
+               "stage": "Preparing", "events": [], "counts": {},
                "message": "Dry run started; no applications will be submitted." if dry_run else "Application run started."}
         _RUNS[uid] = rec
+        rec["reader"] = threading.Thread(target=_read_events, args=(rec,), daemon=True)
+        rec["reader"].start()
         threading.Thread(target=_watch, args=(uid, rec), daemon=True).start()
         return status(uid)
 

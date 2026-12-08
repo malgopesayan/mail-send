@@ -308,11 +308,13 @@ class NaukriBot:
 
     # ================================================================== one job
     def process_job(self, job: Job) -> str:
+        from naukri_bot import web_progress
         reason = self.prefilter(job)
         if reason:
             self.stats["skipped"] += 1
             logger.info("- skip: %s @ %s (%s)", job.title, job.company, reason)
             self._log(self.failed_csv, job, "skipped", reason)
+            web_progress.emit("Counts", **{k: self.stats[k] for k in ("applied", "skipped", "failed", "dry_run")})
             return "skipped"
         logger.info("* %s @ %s [%s] %s", job.title, job.company, job.experience, job.location)
         list_handle = self.d.current_window_handle
@@ -341,6 +343,7 @@ class NaukriBot:
         else:
             self._log(self.failed_csv, job, status, note)
             logger.info("  %s: %s", status, note)
+        web_progress.emit("Counts", **{k: self.stats[k] for k in ("applied", "skipped", "failed", "dry_run")})
         return status
 
     def _open_job_tab(self, job: Job, list_handle: str) -> bool:

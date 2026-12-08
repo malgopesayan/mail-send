@@ -57,6 +57,10 @@ $('#nk-login-form').onsubmit = e => {
 function nkRunFill(s){
   $('#nk-run-state').textContent = s.running ? (s.stopping ? 'Stopping' : 'Running') : s.state;
   $('#nk-run-message').textContent = s.message;
+  $('#nk-stage').textContent = s.stage ? 'Stage: '+s.stage : '';
+  const c=s.counts||{};
+  $('#nk-counts').textContent = s.stage ? `Applied: ${c.applied||0} · Skipped: ${c.skipped||0} · Failed: ${c.failed||0} · Dry-run matches: ${c.dry_run||0}` : '';
+  $('#nk-events').textContent = (s.events||[]).join('\n');
   $('#nk-start').disabled = nkAction || !s.available || s.running;
   $('#nk-preview').disabled = nkAction || !s.available || s.running;
   $('#nk-stop').disabled = nkAction || !s.running || s.stopping;

@@ -114,7 +114,25 @@ def create_driver(cfg: dict, plain: bool = False):
         drv = os.environ.get("CHROMEDRIVER_PATH")
         if drv:
             from selenium.webdriver.chrome.service import Service
-            driver = webdriver.Chrome(options=opts, service=Service(drv))
+            if run.get("standard_browser"):
+                # Capture only startup diagnostics temporarily and classify them locally.
+                import tempfile
+                from naukri_bot import web_progress
+                with tempfile.TemporaryDirectory() as tmp:
+                    log_path = os.path.join(tmp, "chromedriver.log")
+                    service = Service(drv, log_output=log_path)
+                    try:
+                        driver = webdriver.Chrome(options=opts, service=service)
+                    except Exception as exc:
+                        try:
+                            with open(log_path, "rb") as log:
+                                details = log.read(65536).decode("utf-8", errors="replace")
+                        except OSError:
+                            details = ""
+                        web_progress.emit("Error", error=web_progress.classify(exc, details))
+                        raise
+            else:
+                driver = webdriver.Chrome(options=opts, service=Service(drv))
         else:
             driver = webdriver.Chrome(options=opts)
     if headless:

@@ -155,3 +155,11 @@ def test_web_password_not_saved(env, monkeypatch):
     assert seen == [(UID, True, "one-time-password")]
     assert "one-time-password" not in response.text
     assert not db.get_secrets(UID).get("naukri_password")
+
+
+def test_web_error_classification():
+    from naukri_bot.web_progress import classify
+    assert classify(RuntimeError("No usable sandbox!")) == "sandbox"
+    assert classify(RuntimeError("Chrome instance exited")) == "browser_start"
+    assert classify(RuntimeError("Cannot allocate memory")) == "memory"
+    assert classify(RuntimeError("secret token example")) == "unexpected"
