@@ -1,5 +1,5 @@
 'use strict';
-/* Settings -> Naukri auto-apply. Separate from app.js on purpose: it only talks to /api/naukri and /api/gmail/auth-url. */
+/* Naukri auto-apply tab. Separate from app.js on purpose: it only talks to /api/naukri and /api/gmail/auth-url. */
 let NK = null;
 const nkLines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
 function nkFill(d){
@@ -13,7 +13,7 @@ function nkFill(d){
   $('#nk-headless').checked = !!s.headless; $('#nk-dry').checked = !!s.dry_run; $('#nk-otp').checked = s.use_mail_otp !== false;
   const m = d.mail;
   $('#nk-mail-state').innerHTML = m.gmail_can_read ? '<span class="ok">● Gmail can read verification codes</span>'
-    : (m.gmail_connected ? '<span class="sub">○ Gmail connected for sending only</span>' : '<span class="bad">○ Connect Gmail first (Gmail panel above)</span>');
+    : (m.gmail_connected ? '<span class="sub">○ Gmail connected for sending only</span>' : '<span class="bad">○ Connect Gmail first in Settings</span>');
   $('#nk-readperm').hidden = !m.gmail_connected || m.gmail_can_read;
   const st = d.status || {};
   $('#nk-status').textContent = st.session === 'needs_login' ? '⚠ login needed — run the login command'
