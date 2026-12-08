@@ -85,6 +85,13 @@ def create_driver(cfg: dict, plain: bool = False):
     if run.get("standard_browser"):
         # Return when the document is interactive; do not wait for every third-party asset.
         opts.page_load_strategy = "eager"
+        # Small servers (e.g. Render free: 512 MB, shared CPU) cannot render Naukri's heavy pages quickly.
+        for flag in ("--disable-extensions", "--disable-background-networking", "--disable-sync",
+                     "--disable-default-apps", "--disable-component-update", "--metrics-recording-only",
+                     "--mute-audio", "--blink-settings=imagesEnabled=false", "--renderer-process-limit=1",
+                     "--disable-features=Translate,MediaRouter,OptimizationHints",
+                     "--js-flags=--max-old-space-size=256"):
+            opts.add_argument(flag)
     opts.add_argument(f"--user-data-dir={profile}")
     opts.add_argument("--lang=en-IN")
     opts.add_argument("--no-first-run")
@@ -146,8 +153,21 @@ def create_driver(cfg: dict, plain: bool = False):
             driver.maximize_window()
         except WebDriverException:
             pass
+    if run.get("standard_browser"):
+        _block_heavy_assets(driver)
     driver.set_page_load_timeout(75 if run.get("standard_browser") else 60)
     return driver
+
+
+def _block_heavy_assets(driver) -> None:
+    """Skip images, fonts and media: forms, buttons and text still render, but pages load far lighter."""
+    try:
+        driver.execute_cdp_cmd("Network.enable", {})
+        driver.execute_cdp_cmd("Network.setBlockedURLs", {"urls": [
+            "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.svg", "*.ico",
+            "*.mp4", "*.webm", "*.woff", "*.woff2", "*.ttf"]})
+    except Exception as exc:  # noqa: BLE001  (not every driver build supports CDP)
+        logger.info("asset blocking skipped: %s", str(exc)[:80])
 
 
 def _mask_headless(driver) -> None:
