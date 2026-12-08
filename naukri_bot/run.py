@@ -5,6 +5,7 @@ Linked:       python -m naukri_bot.run --uid <firebase uid>   (or --email you@gm
 Login once:   python -m naukri_bot.run --login   (visible window; afterwards headless runs need no login)
 """
 import argparse
+import json
 import random
 import sys
 import time
@@ -55,7 +56,6 @@ def load_cfg(a):
 def main(argv=None) -> int:
     a = parse(argv)
     cfg, db, uid = load_cfg(a)
-    setup_logging(settings.path(cfg, "logs"))
     if a.headless is not None:
         cfg["run"]["headless"] = a.headless
     if a.dry_run:
@@ -67,7 +67,12 @@ def main(argv=None) -> int:
             raise ValueError("Web runs require an authenticated user")
         # Never use server-wide Naukri account credentials for another user.
         sec = db.get_secrets(uid)
-        cfg["account"].update(username=sec.get("naukri_username", ""), password=sec.get("naukri_password", ""), manual_login=False)
+        supplied = json.loads(sys.stdin.readline(4096))
+        username = sec.get("naukri_username", "")
+        cfg["root"] = settings.web_data_dir(uid, username)
+        cfg["account"].update(username=username, password=supplied.get("password", ""), manual_login=False)
+        del supplied
+        cfg["run"]["profile_dir"] = ""
         cfg["mail"]["imap_password"] = sec.get("naukri_imap_password", "")
         cfg["run"].update(headless=True, use_undetected_chromedriver=False, run_non_stop=False,
                           skip_external_apply=True, stop_on_unanswered_question=True, standard_browser=True)
@@ -76,6 +81,7 @@ def main(argv=None) -> int:
     if a.login:
         cfg["run"]["headless"] = False        # a person has to be able to type
         cfg["run"]["login_wait_seconds"] = max(cfg["run"].get("login_wait_seconds", 300), 300)
+    setup_logging(settings.path(cfg, "logs"))
     ai = NvidiaClient(cfg)
 
     from naukri_bot import session
@@ -156,6 +162,14 @@ def main(argv=None) -> int:
             logger.info("Logged in. The login is saved: later runs (also --headless) will not ask again.")
             _report(db, uid, session="saved", last_error="")
             return 0
+        if a.web_run:
+            try:
+                bot.ensure_login()
+            except NeedLogin:
+                _report(db, uid, session="needs_login", last_error="Naukri login required")
+                return 3  # No job processing yet; the launcher may release the reservation.
+            # Keep the cookie-based session, but discard the one-time password.
+            cfg["account"]["password"] = ""
         while True:
             bot.run_once()
             logger.info("\n" + bot.summary())

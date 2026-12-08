@@ -126,3 +126,32 @@ def test_web_run_requires_credentials(env, monkeypatch):
         naukri_runner._RUNS.clear()
     assert env.client.post("/api/naukri/run", json={"dry_run": True}).status_code == 400
     assert env.client.post("/api/naukri/run/stop").json()["running"] is False
+
+
+def test_web_run_requests_password_without_session(env, monkeypatch, tmp_path):
+    import naukri_runner
+    monkeypatch.setattr(naukri_runner, "available", lambda: True)
+    monkeypatch.setattr(naukri_runner, "web_data_dir", lambda uid, username: str(tmp_path))
+    with naukri_runner._LOCK:
+        naukri_runner._RUNS.clear()
+    env.client.put("/api/naukri", json={"username": "me@example.com", "keywords": ["AI Engineer"]})
+    response = env.client.post("/api/naukri/run", json={"dry_run": True})
+    assert response.status_code == 428
+    assert not db.get_secrets(UID).get("naukri_password")
+
+
+def test_web_session_isolation():
+    from naukri_bot.settings import web_data_dir
+    assert web_data_dir("a", "a@example.com") != web_data_dir("b", "a@example.com")
+    assert web_data_dir("a", "a@example.com") != web_data_dir("a", "b@example.com")
+
+
+def test_web_password_not_saved(env, monkeypatch):
+    import naukri_runner
+    seen = []
+    monkeypatch.setattr(naukri_runner, "start", lambda uid, dry, password: seen.append((uid, dry, password)) or {"running": True})
+    response = env.client.post("/api/naukri/run", json={"dry_run": True, "password": "one-time-password"})
+    assert response.status_code == 200
+    assert seen == [(UID, True, "one-time-password")]
+    assert "one-time-password" not in response.text
+    assert not db.get_secrets(UID).get("naukri_password")

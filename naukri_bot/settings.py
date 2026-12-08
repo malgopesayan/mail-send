@@ -160,6 +160,13 @@ def data_dir(profile: str = "default") -> str:
     return os.path.join(DATA_HOME, safe)
 
 
+def web_data_dir(uid: str, username: str) -> str:
+    """Web sessions are isolated by authenticated user AND Naukri account."""
+    import hashlib
+    key = hashlib.sha256((uid + "\0" + username.strip().lower()).encode()).hexdigest()
+    return data_dir("web-" + key)
+
+
 def load(path: str = USER_CONFIG_PATH, profile: str = "default") -> dict:
     cfg = copy.deepcopy(DEFAULTS)
     try:

@@ -695,12 +695,12 @@ a.btn{text-decoration:none;color:var(--text)}
   <div class="panel" id="p-naukri">
     <div class="ph"><h2>Account &amp; automation settings</h2><span class="sub" id="nk-status"></span></div>
     <div class="pb">
-      <div class="hint" style="margin-bottom:12px">Save your Naukri account and job preferences here (password encrypted). Use the run controls above when the server browser is configured. LinkedIn mailing is not affected.</div>
+      <div class="hint" style="margin-bottom:12px">Save your Naukri username and job preferences here. Use the run controls above when the server browser is configured. LinkedIn mailing is not affected.</div>
       <div class="grid2">
         <div><label class="f">Naukri login (e-mail / username)</label><input type="text" id="nk-user" autocomplete="off"></div>
-        <div><label class="f">Naukri password <span class="sub" id="nk-pw-state"></span></label><input type="password" id="nk-pass" autocomplete="new-password" placeholder="leave empty = keep / log in by hand once"></div>
+        <div><label class="f">Naukri login session</label><div class="hint" id="nk-pw-state">Password is requested only when needed.</div><button class="btn sm" id="nk-forget" hidden>Remove previously saved password</button></div>
       </div>
-      <div class="hint">Website runs require your saved username and password. Local runs can also use a manually saved browser session. Naukri may require additional verification.</div>
+      <div class="hint">Save the username only. When you start, a password popup appears if the server needs to log in. The password is not saved by website runs; the server reuses its own session while valid.</div>
       <div class="grid2" style="margin-top:10px">
         <div><label class="f">Job keywords (one per line)</label><textarea id="nk-kw" rows="3" placeholder="AI Engineer&#10;Python Developer"></textarea></div>
         <div><label class="f">Locations (one per line)</label><textarea id="nk-loc" rows="3" placeholder="Pune&#10;Remote"></textarea></div>
@@ -726,6 +726,17 @@ a.btn{text-decoration:none;color:var(--text)}
   </div>
 
 </section>
+<dialog id="nk-login-dialog" class="modal" style="padding:0;max-width:min(440px,calc(100vw - 28px));color:var(--text);margin:auto">
+  <form id="nk-login-form">
+    <div class="mh"><h3>Log in to Naukri</h3><button type="button" class="x" id="nk-login-cancel" aria-label="Close">&times;</button></div>
+    <div class="mb">
+      <p class="hint" id="nk-login-info">Your server session needs login.</p>
+      <div><label class="f" for="nk-login-password">Naukri password</label><input id="nk-login-password" type="password" autocomplete="current-password" maxlength="200" required></div>
+      <div class="hint">Used only for this login attempt. Not stored in your settings.</div>
+    </div>
+    <div class="mf"><button type="submit" class="btn primary">Log in &amp; continue</button></div>
+  </form>
+</dialog>
 </main>
 </div>
 
@@ -802,6 +813,6 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="/config.js"></script>
 <script src="/static/app.js?v=5"></script>
 <script src="/static/features.js"></script>
-<script src="/static/naukri.js?v=2"></script>
+<script src="/static/naukri.js?v=3"></script>
 </body>
 </html>

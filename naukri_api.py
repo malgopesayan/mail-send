@@ -5,7 +5,7 @@ The web service only STORES the settings. The browser part (naukri_bot/) runs wh
 The Naukri password is stored encrypted with the other secrets and is never sent back to the browser."""
 from fastapi import APIRouter, Depends, HTTPException
 import naukri_runner
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 import crypto
 import db
@@ -115,6 +115,7 @@ def save_naukri(body: NaukriIn, u: dict = Depends(current_user)):
 
 class NaukriRunIn(BaseModel):
     dry_run: bool = True
+    password: SecretStr | None = None
 
 
 @router.get("/api/naukri/run")
@@ -124,7 +125,10 @@ def naukri_run_status(u: dict = Depends(current_user)):
 
 @router.post("/api/naukri/run")
 def start_naukri_run(body: NaukriRunIn, u: dict = Depends(current_user)):
-    return naukri_runner.start(u["uid"], body.dry_run)
+    password = body.password.get_secret_value() if body.password is not None else None
+    if password is not None and (not password or len(password) > 200):
+        raise HTTPException(400, "Enter a valid Naukri password.")
+    return naukri_runner.start(u["uid"], body.dry_run, password)
 
 
 @router.post("/api/naukri/run/stop")
