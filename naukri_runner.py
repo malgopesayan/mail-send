@@ -159,6 +159,7 @@ def status(uid):
         enabled = available()
         return {"available": enabled, "running": rec.get("running", False),
                 "prompt_password": rec.get("prompt_password", False),
+                "login_error": rec.get("login_error", ""),
                 "stage": rec.get("stage", ""), "events": rec.get("events", []), "counts": rec.get("counts", {}),
                 "run_id": rec.get("run_id", ""), "logs": list(rec.get("logs", [])),
                 "stopping": rec.get("stopping", False), "state": rec.get("state", "Idle" if enabled else "Unavailable"),
@@ -213,7 +214,7 @@ def _watch(uid, rec):
         elif code == 3:
             reason = _LOGIN_ERRORS.get(rec.get("login_error"))
             rec["prompt_password"] = not rec["had_password"] and not reason
-            state = "Login needed"
+            state = {"access_denied": "Access blocked", "challenge": "Verification required"}.get(rec.get("login_error"), "Login needed")
             msg = (reason or ("Your Naukri session needs login. Enter your password to continue."
                    if rec["prompt_password"] else
                    "Login could not be confirmed. Check the detailed console before retrying."))

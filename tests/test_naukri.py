@@ -214,3 +214,13 @@ def test_web_login_form_wait_does_not_enter_credentials(monkeypatch):
         def find_elements(self, *args):
             raise AssertionError("No form lookup on blocked page")
     assert wait_for_form(Driver(), timeout=0) == (None, None, "access_denied")
+
+
+def test_web_block_reason_visible_to_owner(monkeypatch):
+    import naukri_runner
+    monkeypatch.setattr(naukri_runner, "_RUNS", {"owner": {
+        "state": "Access blocked", "login_error": "access_denied", "running": False
+    }})
+    assert naukri_runner.status("owner")["login_error"] == "access_denied"
+    assert naukri_runner.status("other")["login_error"] == ""
+    assert not naukri_runner.status("owner")["prompt_password"]

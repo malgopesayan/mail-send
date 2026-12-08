@@ -692,7 +692,17 @@ a.btn{text-decoration:none;color:var(--text)}
       <p class="hint" id="nk-run-message" aria-live="polite">Checking browser availability…</p>
       <p class="hint" id="nk-stage" aria-live="polite"></p>
       <p class="hint" id="nk-counts"></p>
-      <button class="btn sm" id="nk-view-console">View detailed logs in Console</button>
+      <div class="row" style="margin-top:8px">
+        <button class="btn sm" id="nk-view-console">View detailed logs in Console</button>
+        <button class="btn sm" id="nk-open-search">Open Naukri job search</button>
+      </div>
+      <div id="nk-block-help" hidden style="margin-top:12px">
+        <p class="hint">Naukri has restricted this server browser or requires human verification. Changing your password will not remove an access restriction. You can review jobs and apply directly on Naukri. For automated access, request written authorization or use Naukri's official service.</p>
+        <div class="row">
+          <a class="btn sm" href="https://w5.naukri.com/fdbck/main/feedback.php" target="_blank" rel="noopener noreferrer">Contact Naukri support</a>
+          <a class="btn sm" href="https://www.naukri.com/naukri360/neo-auto-apply-job-agent" target="_blank" rel="noopener noreferrer">Official Naukri auto-apply</a>
+        </div>
+      </div>
       <div class="hint">Runs use saved settings and a headless browser on the server. Dry run does not submit applications. Save settings below first. If Naukri requires manual verification, the run stops.</div>
     </div>
   </div>
@@ -817,6 +827,6 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="/config.js"></script>
 <script src="/static/app.js?v=6"></script>
 <script src="/static/features.js"></script>
-<script src="/static/naukri.js?v=6"></script>
+<script src="/static/naukri.js?v=7"></script>
 </body>
 </html>

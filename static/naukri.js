@@ -69,9 +69,19 @@ function nkConsoleFill(s){
   if(fresh.length){ addLines(fresh,'Naukri'); nkConsoleLast=fresh[fresh.length-1].seq; }
 }
 $('#nk-view-console').onclick=()=>{show('console');$('#live-console-panel').scrollIntoView({block:'start'});nkPoll();};
+$('#nk-open-search').onclick=()=>{
+  const keywords=nkLines('#nk-kw'), locations=nkLines('#nk-loc');
+  const url=new URL('https://www.naukri.com/jobs');
+  if(keywords.length) url.searchParams.set('k',keywords[0]);
+  if(locations.length) url.searchParams.set('l',locations[0]);
+  const experience=$('#nk-exp').value;
+  if(experience!=='' && Number.isFinite(Number(experience))) url.searchParams.set('experience',experience);
+  window.open(url.toString(),'_blank','noopener,noreferrer');
+};
 function nkRunFill(s){
   $('#nk-run-state').textContent = s.running ? (s.stopping ? 'Stopping' : 'Running') : s.state;
   $('#nk-run-message').textContent = s.message;
+  $('#nk-block-help').hidden = !['access_denied','challenge'].includes(s.login_error);
   $('#nk-stage').textContent = s.stage ? 'Stage: '+s.stage : '';
   const c=s.counts||{};
   $('#nk-counts').textContent = s.stage ? `Applied: ${c.applied||0} · Skipped: ${c.skipped||0} · Failed: ${c.failed||0} · Dry-run matches: ${c.dry_run||0}` : '';
