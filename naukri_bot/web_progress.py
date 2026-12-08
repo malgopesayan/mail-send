@@ -26,6 +26,12 @@ def classify(exc, details=""):
         return "driver_missing"
     if "chrome instance exited" in message or "devtoolsactiveport" in message or "session not created" in message:
         return "browser_start"
+    if "err_name_not_resolved" in message:
+        return "dns"
+    if "err_connection_timed_out" in message or "err_timed_out" in message:
+        return "connection_timeout"
+    if "err_connection_refused" in message or "err_connection_reset" in message:
+        return "connection_refused"
     if "timeout" in message or type(exc).__name__ == "TimeoutException":
         return "timeout"
     if "err_" in message or "connection" in message or "network" in message:

@@ -3,6 +3,7 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ME = null, JOBS = [], SHOTS = [], filt = {s:'all', p:'', q:'', page:1}, view = 'dash';
 let CHAT = [], CHAT_BUSY = false;
+let NK_CONSOLE_RUNNING=false, NK_CONSOLE_STOPPING=false;
 let lastSeq = 0, RUNNING = false, RUNMODE = '', STOPPING = false, QUEUED = 0, pollT = null, curJob = null;
 const PAGE = 25;
 
@@ -27,7 +28,7 @@ if (!window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.apiKey) {
   $('#login').hidden = false; $('#login-err').textContent = 'Server is missing FIREBASE_WEB_CONFIG_JSON — see README step 3.';
 } else {
   firebase.initializeApp(window.FIREBASE_CONFIG); auth = firebase.auth();
-  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ME=null; stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; $('#login').hidden=false; } });
+  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ME=null; lastSeq=0; $('#console').replaceChildren(); stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; $('#login').hidden=false; } });
 }
 $('#btn-google').onclick = async () => {
   $('#login-err').textContent = '';
@@ -180,7 +181,7 @@ $('#j-del').onclick = async () => { if(!confirm('Delete this job?')) return; awa
 /* ---------- runs: the same button starts and stops ---------- */
 const RUN_LABEL = {search:'Start search', resume:'Continue checking', send_only:'Send all unsent', process:'Read screenshots', both:'Run everything', boards:'Check company boards'};
 async function startRun(mode){
-  try{ await api('/api/run',{method:'POST',body:{mode}}); lastSeq=0; $('#console').innerHTML=''; toast('Started — watch the Console tab'); setRunning(true, mode, false); startPoll(true); }
+  try{ await api('/api/run',{method:'POST',body:{mode}}); lastSeq=0; toast('Started — watch the Console tab'); setRunning(true, mode, false); startPoll(true); }
   catch(e){ toast(e.message,'bad'); }
 }
 async function stopRun(){
@@ -199,7 +200,23 @@ $$('[data-run]').forEach(btn => btn.onclick = () => {
   if (RUNNING) return stopRun();
   if (confirmRun(btn.dataset.run)) startRun(btn.dataset.run);
 });
-$('#c-stop').onclick = stopRun; $('#a-stop-other').onclick = stopRun;
+$('#c-stop').onclick = async () => {
+  const linkedin=RUNNING&&!STOPPING, naukri=NK_CONSOLE_RUNNING&&!NK_CONSOLE_STOPPING;
+  if(linkedin&&naukri&&!confirm('Stop both active automations?')) return;
+  const actions=[];
+  if(linkedin) actions.push(stopRun());
+  if(naukri) actions.push(nkRunAction('stop'));
+  await Promise.all(actions);
+};
+$('#a-stop-other').onclick = stopRun;
+function renderConsoleControls(){
+  const active=[];
+  if(RUNNING) active.push('LinkedIn / Email'+(STOPPING?' (stopping)':''));
+  if(NK_CONSOLE_RUNNING) active.push('Naukri'+(NK_CONSOLE_STOPPING?' (stopping)':''));
+  $('#c-status').textContent=active.length?active.join(' · '):'Idle';
+  $('#c-stop').hidden=!active.length;
+  $('#c-stop').disabled=!(RUNNING&&!STOPPING)&&!(NK_CONSOLE_RUNNING&&!NK_CONSOLE_STOPPING);
+}
 
 function renderRunButtons(){
   let owned = false;
@@ -218,7 +235,7 @@ function renderRunButtons(){
   $('#hero-title').textContent = searching ? (RUNMODE==='resume' ? 'Checking saved posts…' : 'Searching LinkedIn…') : 'LinkedIn job search';
   // runs started by a schedule or the assistant have no button of their own
   $('#a-stop-other').hidden = !(RUNNING && !owned); $('#a-stop-other').disabled = STOPPING;
-  $('#c-stop').hidden = !RUNNING; $('#c-stop').disabled = STOPPING;
+  renderConsoleControls();
 }
 function setRunning(r, mode='', stopping=false){
   RUNNING=r; RUNMODE=r?mode:''; STOPPING=r&&stopping;
@@ -246,12 +263,30 @@ function renderStats(items){
     requestAnimationFrame(step);
   });
 }
-function addLines(lines){ const c=$('#console'); const stick = c.scrollTop+c.clientHeight >= c.scrollHeight-40;
-  for(const l of lines){ const d=document.createElement('div'); d.className='l '+l.kind; d.innerHTML=`<span class="t">${esc(l.t)}</span>${esc(l.msg)}`; c.append(d); }
-  if(stick) c.scrollTop=c.scrollHeight; }
+function consoleTime(t, source){
+  if(source!=='LinkedIn / Email') return String(t||'');
+  const m=/^(\d\d):(\d\d):(\d\d)$/.exec(t||'');
+  if(!m) return String(t||'');
+  const minutes=(Number(m[1])*60+Number(m[2])+330)%1440;
+  return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')+':'+m[3];
+}
+function addLines(lines, source='LinkedIn / Email'){
+  const c=$('#console'); const stick=c.scrollTop+c.clientHeight>=c.scrollHeight-40;
+  if(lines.length) c.querySelector('[data-console-placeholder]')?.remove();
+  for(const l of lines){
+    const d=document.createElement('div'), time=document.createElement('span');
+    d.className='l '+(['success','fail','warn','muted','head'].includes(l.kind)?l.kind:'');
+    time.className='t'; time.textContent=consoleTime(l.t,source);
+    d.append(time,document.createTextNode('['+source+'] '+l.msg));
+    c.append(d);
+  }
+  while(c.childElementCount>800) c.firstElementChild.remove();
+  if(stick) c.scrollTop=c.scrollHeight;
+}
 async function poll(){
   try{
     const s = await api('/api/run/status?after='+lastSeq);
+    if(s.seq<lastSeq){ lastSeq=0; }
     if(s.lines.length){ addLines(s.lines); lastSeq=s.seq; }
     const was = RUNNING; setRunning(s.running, s.mode, s.stopping);
     if(was && !s.running){ await Promise.all([loadJobs(), loadShots()]); loadRuns(); loadQueue(); toast('Run finished','good'); }
@@ -260,7 +295,7 @@ async function poll(){
 }
 function startPoll(now){ clearTimeout(pollT); pollT = setTimeout(poll, now?200:0); }
 function stopPoll(){ clearTimeout(pollT); }
-$('#c-clear').onclick = () => $('#console').innerHTML='';
+$('#c-clear').onclick = () => $('#console').replaceChildren();
 async function loadRuns(){ try{ const r = await api('/api/runs');
   $('#runs').innerHTML = r.length ? r.map(x=>`<div class="runrow"><span><b>${esc(x.trigger)}</b> · ${esc((x.steps||[]).join(' → '))}</span><span class="${x.status==='done'?'ok':'bad'}">${esc(x.status)}</span><span class="sub" style="width:100%">${new Date(x.started_at).toLocaleString()} — ${esc(x.summary||'')}</span></div>`).join('') : '<div class="empty">No runs yet.</div>'; }catch(e){} }
 

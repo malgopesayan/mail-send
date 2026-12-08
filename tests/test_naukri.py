@@ -174,3 +174,21 @@ def test_web_console_log_is_bounded_and_ordered():
     assert rec["logs"][0]["seq"] == 6
     assert rec["logs"][-1]["seq"] == 405
     assert rec["logs"][-1]["kind"] == "muted"
+
+
+def test_web_navigation_retries_once(monkeypatch):
+    from selenium.common.exceptions import TimeoutException
+    from naukri_bot import browser
+    class Driver:
+        calls = 0
+        def get(self, url):
+            self.calls += 1
+            if self.calls == 1:
+                raise TimeoutException("slow page")
+        def execute_script(self, script):
+            pass
+    driver = Driver()
+    monkeypatch.setattr(browser.time, "sleep", lambda n: None)
+    monkeypatch.setattr(browser, "human_sleep", lambda n: None)
+    browser.go(driver, "https://example.com", {"run": {"standard_browser": True, "delay_between_actions": [0, 0]}})
+    assert driver.calls == 2

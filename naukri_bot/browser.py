@@ -16,7 +16,7 @@ import sys
 import time
 
 from selenium.common.exceptions import (ElementClickInterceptedException, JavascriptException,
-                                        StaleElementReferenceException, WebDriverException)
+                                        StaleElementReferenceException, TimeoutException, WebDriverException)
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.keys import Keys
 
@@ -82,6 +82,9 @@ def create_driver(cfg: dict, plain: bool = False):
     else:
         from selenium import webdriver
         opts = webdriver.ChromeOptions()
+    if run.get("standard_browser"):
+        # Return when the document is interactive; do not wait for every third-party asset.
+        opts.page_load_strategy = "eager"
     opts.add_argument(f"--user-data-dir={profile}")
     opts.add_argument("--lang=en-IN")
     opts.add_argument("--no-first-run")
@@ -143,7 +146,7 @@ def create_driver(cfg: dict, plain: bool = False):
             driver.maximize_window()
         except WebDriverException:
             pass
-    driver.set_page_load_timeout(60)
+    driver.set_page_load_timeout(75 if run.get("standard_browser") else 60)
     return driver
 
 
@@ -243,6 +246,23 @@ def page_text(driver) -> str:
 
 def go(driver, url: str, cfg: dict) -> None:
     """Navigate, then behave like someone who just landed on the page."""
-    driver.get(url)
+    if not cfg["run"].get("standard_browser"):
+        driver.get(url)
+    else:
+        from naukri_bot import web_progress
+        try:
+            driver.get(url)
+        except TimeoutException:
+            web_progress.emit("Step", step="navigation_retry")
+            try:
+                driver.execute_script("window.stop()")
+            except WebDriverException:
+                pass
+            # One retry of ordinary page navigation only; never retry form submission.
+            try:
+                driver.get(url)
+            except TimeoutException:
+                web_progress.emit("Step", step="navigation_timeout")
+                raise
     time.sleep(random.uniform(1.2, 2.4))
     human_sleep(cfg["run"]["delay_between_actions"])
