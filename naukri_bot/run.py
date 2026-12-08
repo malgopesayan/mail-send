@@ -23,6 +23,7 @@ def parse(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--headless", dest="headless", action="store_true", default=None, help="no visible browser window")
     g.add_argument("--headed", dest="headless", action="store_false", help="show the browser window")
+    ap.add_argument("--web-run", action="store_true", help="server run using standard headless Selenium")
     ap.add_argument("--dry-run", action="store_true", help="open jobs, never press Apply")
     ap.add_argument("--login", "--login-only", dest="login", action="store_true",
                     help="open a VISIBLE Chrome so you can log in once (session is saved), then exit")
@@ -61,6 +62,17 @@ def main(argv=None) -> int:
         cfg["run"]["dry_run"] = True
     if a.max:
         cfg["run"]["max_applies_per_run"] = a.max
+    if a.web_run:
+        if not uid:
+            raise ValueError("Web runs require an authenticated user")
+        # Never use server-wide Naukri account credentials for another user.
+        sec = db.get_secrets(uid)
+        cfg["account"].update(username=sec.get("naukri_username", ""), password=sec.get("naukri_password", ""), manual_login=False)
+        cfg["mail"]["imap_password"] = sec.get("naukri_imap_password", "")
+        cfg["run"].update(headless=True, use_undetected_chromedriver=False, run_non_stop=False,
+                          skip_external_apply=True, stop_on_unanswered_question=True, standard_browser=True)
+        cfg["external"]["enabled"] = False
+        cfg["healing"]["enabled"] = False
     if a.login:
         cfg["run"]["headless"] = False        # a person has to be able to type
         cfg["run"]["login_wait_seconds"] = max(cfg["run"].get("login_wait_seconds", 300), 300)

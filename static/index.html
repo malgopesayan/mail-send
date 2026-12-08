@@ -680,15 +680,27 @@ a.btn{text-decoration:none;color:var(--text)}
 <section class="view" id="v-naukri">
   <div class="page-title">Naukri auto-apply</div>
   <div class="page-sub">Manage your Naukri account, job preferences and application automation.</div>
+  <div class="panel">
+    <div class="ph"><h2>Run from website</h2><span class="sub" id="nk-run-state" aria-live="polite">Checking server…</span></div>
+    <div class="pb">
+      <div class="row">
+        <button class="btn primary" id="nk-start" disabled>Start auto-apply</button>
+        <button class="btn" id="nk-preview" disabled>Dry run</button>
+        <button class="btn danger" id="nk-stop" disabled>Stop</button>
+      </div>
+      <p class="hint" id="nk-run-message" aria-live="polite">Checking browser availability…</p>
+      <div class="hint">Runs use saved settings and a headless browser on the server. Dry run does not submit applications. Save settings below first. If Naukri requires manual verification, the run stops.</div>
+    </div>
+  </div>
   <div class="panel" id="p-naukri">
     <div class="ph"><h2>Account &amp; automation settings</h2><span class="sub" id="nk-status"></span></div>
     <div class="pb">
-      <div class="hint" style="margin-bottom:12px">The Naukri bot needs a real Chrome, so it runs on your PC or a server — not on this website. These settings are saved here (password encrypted); start it with the command below. LinkedIn mailing is not affected.</div>
+      <div class="hint" style="margin-bottom:12px">Save your Naukri account and job preferences here (password encrypted). Use the run controls above when the server browser is configured. LinkedIn mailing is not affected.</div>
       <div class="grid2">
         <div><label class="f">Naukri login (e-mail / username)</label><input type="text" id="nk-user" autocomplete="off"></div>
         <div><label class="f">Naukri password <span class="sub" id="nk-pw-state"></span></label><input type="password" id="nk-pass" autocomplete="new-password" placeholder="leave empty = keep / log in by hand once"></div>
       </div>
-      <div class="hint">Log in <b>once</b>: with no password saved, the first run opens a Chrome window for you; afterwards the login is remembered and you are not asked again. With a password saved the bot logs in by itself and reads e-mailed codes from your Gmail.</div>
+      <div class="hint">Website runs require your saved username and password. Local runs can also use a manually saved browser session. Naukri may require additional verification.</div>
       <div class="grid2" style="margin-top:10px">
         <div><label class="f">Job keywords (one per line)</label><textarea id="nk-kw" rows="3" placeholder="AI Engineer&#10;Python Developer"></textarea></div>
         <div><label class="f">Locations (one per line)</label><textarea id="nk-loc" rows="3" placeholder="Pune&#10;Remote"></textarea></div>
@@ -701,14 +713,14 @@ a.btn{text-decoration:none;color:var(--text)}
         <div><label class="f">Expected CTC (LPA)</label><input type="number" id="nk-ectc" step="0.1" min="0"></div>
         <div><label class="f">Notice period (days)</label><input type="number" id="nk-notice" min="0" max="365"></div>
       </div>
-      <label class="check" style="margin-top:12px"><input type="checkbox" id="nk-headless"> Headless mode — run without a visible browser window</label>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="nk-headless"> Headless mode for local runs (website runs are always headless)</label>
       <label class="check"><input type="checkbox" id="nk-dry"> Dry run — open jobs but never press Apply</label>
       <label class="check"><input type="checkbox" id="nk-otp"> Read verification codes (OTP / “confirm your e-mail”) from my connected Gmail</label>
       <div class="stat-line" style="margin-top:8px"><span id="nk-mail-state"></span></div>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="nk-readperm">Allow reading verification codes</button></div>
       <div class="hint">This asks Google for an extra <i>read-only</i> Gmail permission. It is only used while the bot waits for a code (newest mails from the last minutes, never stored). Sending e-mails keeps working without it.</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="nk-save">Save Naukri settings</button></div>
-      <div class="hint" style="margin-top:12px">Start it on a computer with Chrome and this project’s <span class="mono">.env</span>:<br>
+      <div class="hint" style="margin-top:12px">Optional local CLI: start on a computer with Chrome and this project’s <span class="mono">.env</span>:<br>
         <code class="uri" id="nk-cmd-login"></code><code class="uri" id="nk-cmd-run"></code></div>
     </div>
   </div>
@@ -790,6 +802,6 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="/config.js"></script>
 <script src="/static/app.js?v=5"></script>
 <script src="/static/features.js"></script>
-<script src="/static/naukri.js"></script>
+<script src="/static/naukri.js?v=2"></script>
 </body>
 </html>

@@ -95,7 +95,8 @@ def create_driver(cfg: dict, plain: bool = False):
         opts.add_argument("--window-size=1366,850")
         opts.add_argument("--disable-gpu")
         opts.add_argument("--hide-scrollbars")
-        opts.add_argument("--disable-blink-features=AutomationControlled")
+        if not run.get("standard_browser"):
+            opts.add_argument("--disable-blink-features=AutomationControlled")
     if plain or headless or run.get("no_sandbox"):
         # servers / containers usually run as root, where Chrome's sandbox cannot start
         if plain or run.get("no_sandbox") or (hasattr(os, "geteuid") and os.geteuid() == 0):
@@ -108,6 +109,8 @@ def create_driver(cfg: dict, plain: bool = False):
     else:
         from selenium import webdriver
         logger.info("Starting Chrome (plain selenium - NO stealth patches)")
+        if os.environ.get("CHROME_BIN"):
+            opts.binary_location = os.environ["CHROME_BIN"]
         drv = os.environ.get("CHROMEDRIVER_PATH")
         if drv:
             from selenium.webdriver.chrome.service import Service
@@ -115,7 +118,8 @@ def create_driver(cfg: dict, plain: bool = False):
         else:
             driver = webdriver.Chrome(options=opts)
     if headless:
-        _mask_headless(driver)
+        if not run.get("standard_browser"):
+            _mask_headless(driver)
     else:
         try:
             driver.maximize_window()

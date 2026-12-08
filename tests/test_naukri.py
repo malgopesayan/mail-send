@@ -110,3 +110,19 @@ def test_status_report(env):
     from naukri_bot import bridge
     bridge.report(db, UID, session="needs_login", last_error="x")
     assert env.client.get("/api/naukri").json()["status"]["session"] == "needs_login"
+
+
+def test_web_run_unavailable(env, monkeypatch):
+    import naukri_runner
+    monkeypatch.setattr(naukri_runner, "available", lambda: False)
+    assert env.client.get("/api/naukri/run").json()["available"] is False
+    assert env.client.post("/api/naukri/run", json={"dry_run": True}).status_code == 503
+
+
+def test_web_run_requires_credentials(env, monkeypatch):
+    import naukri_runner
+    monkeypatch.setattr(naukri_runner, "available", lambda: True)
+    with naukri_runner._LOCK:
+        naukri_runner._RUNS.clear()
+    assert env.client.post("/api/naukri/run", json={"dry_run": True}).status_code == 400
+    assert env.client.post("/api/naukri/run/stop").json()["running"] is False

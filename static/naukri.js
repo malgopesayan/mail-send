@@ -16,7 +16,7 @@ function nkFill(d){
     : (m.gmail_connected ? '<span class="sub">○ Gmail connected for sending only</span>' : '<span class="bad">○ Connect Gmail first in Settings</span>');
   $('#nk-readperm').hidden = !m.gmail_connected || m.gmail_can_read;
   const st = d.status || {};
-  $('#nk-status').textContent = st.session === 'needs_login' ? '⚠ login needed — run the login command'
+  $('#nk-status').textContent = st.session === 'needs_login' ? 'Login needed — check credentials or complete verification locally'
     : (st.last_run ? `last run ${st.last_run}${st.last_summary ? ' · ' + st.last_summary : ''}` : '');
   $('#nk-cmd-login').textContent = `python -m naukri_bot.run --uid ${d.uid} --login      # once: visible window, then never again`;
   $('#nk-cmd-run').textContent = `python -m naukri_bot.run --uid ${d.uid}               # add --headless for no window`;
@@ -33,4 +33,45 @@ $('#nk-save').onclick = e => busy(e.currentTarget, async () => { try{
   nkFill(await api('/api/naukri', {method:'PUT', body})); toast('Naukri settings saved', 'good');
 }catch(x){ toast(x.message, 'bad'); } });
 $('#nk-readperm').onclick = e => busy(e.currentTarget, async () => { try{ const r = await api('/api/gmail/auth-url?read=true'); location.href = r.url; }catch(x){ toast(x.message, 'bad'); } });
-auth.onAuthStateChanged(u => { if(u) nkLoad(); });
+let nkPollTimer = null, nkAction = false, nkPolling = false;
+function nkRunFill(s){
+  $('#nk-run-state').textContent = s.running ? (s.stopping ? 'Stopping' : 'Running') : s.state;
+  $('#nk-run-message').textContent = s.message;
+  $('#nk-start').disabled = nkAction || !s.available || s.running;
+  $('#nk-preview').disabled = nkAction || !s.available || s.running;
+  $('#nk-stop').disabled = nkAction || !s.running || s.stopping;
+}
+async function nkPoll(){
+  if(!auth?.currentUser || nkPolling || nkAction) return;
+  const uid = auth.currentUser.uid; nkPolling = true;
+  try{
+    const s = await api('/api/naukri/run');
+    if(auth.currentUser?.uid === uid && !nkAction) nkRunFill(s);
+  }catch(e){
+    if(auth.currentUser?.uid === uid && !nkAction){
+      $('#nk-run-state').textContent = 'Unavailable';
+      $('#nk-run-message').textContent = e.message;
+      $('#nk-start').disabled = $('#nk-preview').disabled = $('#nk-stop').disabled = true;
+    }
+  }finally{ nkPolling = false; }
+}
+async function nkRunAction(action, dry=false){
+  if(nkAction) return;
+  if(action==='start' && !dry && !$('#nk-dry').checked &&
+     !confirm('Start submitting Naukri applications using your SAVED preferences and limits?')) return;
+  nkAction = true;
+  $('#nk-start').disabled = $('#nk-preview').disabled = $('#nk-stop').disabled = true;
+  try{
+    const s = await api('/api/naukri/run'+(action==='stop'?'/stop':''),{method:'POST', ...(action==='start'?{body:{dry_run:dry||$('#nk-dry').checked}}:{})});
+    nkAction = false; nkRunFill(s); toast(s.message,'good');
+  }catch(e){ toast(e.message,'bad'); }
+  finally{ nkAction = false; nkPoll(); }
+}
+$('#nk-start').onclick = () => nkRunAction('start');
+$('#nk-preview').onclick = () => nkRunAction('start',true);
+$('#nk-stop').onclick = () => nkRunAction('stop');
+if(auth) auth.onAuthStateChanged(u => {
+  clearInterval(nkPollTimer);
+  if(u){ nkLoad(); nkPoll(); nkPollTimer=setInterval(nkPoll,4000); }
+  else { NK=null; $('#nk-start').disabled=$('#nk-preview').disabled=$('#nk-stop').disabled=true; $('#nk-run-message').textContent='Sign in to run.'; }
+});

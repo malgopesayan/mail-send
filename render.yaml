@@ -1,14 +1,13 @@
 services:
   - type: web
     name: job-mailer
-    runtime: python
+    runtime: docker
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /api/healthz
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.9
+      - key: NAUKRI_WEB_RUN_ENABLED
+        value: "true"
       - key: APP_BASE_URL
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON

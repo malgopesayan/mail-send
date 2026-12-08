@@ -149,3 +149,8 @@ uvicorn main:app --reload
 `main.py` routes · `pipeline.py` search/process/send · `scheduler.py` per-user cron · `llm.py` Groq/NVIDIA router · `ai.py` prompts+HarvestAPI ·
 `assistant.py` chat + approvals · `matching.py` relevance and safety rules · `gmail_service.py` per-user OAuth+send · `naukri_api.py` + `naukri_bot/` Naukri auto-apply · `db.py` Firestore · `storage.py` Supabase · `crypto.py` · `auth.py` · `static/index.html` + `app.js` + `theme.css` UI.
 "# mail-send" 
+
+
+### Naukri website runs
+Use the Naukri auto-apply tab: save credentials, keywords and limits, then choose Dry run or Start auto-apply. Website runs use standard headless Chromium, run independently of LinkedIn, and stop if login cannot be completed. The server accepts only one Naukri run at a time, with a 30-minute limit. The controls show run state, not raw browser logs. Application allowance is reserved per live run in Firestore (IST); interrupted runs conservatively consume reserved slots. Local CLI runs are not counted against that reservation. Use a single web worker/instance. Browser sessions and history on ephemeral storage can disappear after a restart or deploy. Do not run the local CLI concurrently with website runs.
+For an existing Render native Python service, change its runtime to Docker (Dockerfile at repo root), preserve existing environment variables, and deploy. For Blueprint-managed services sync render.yaml. Free memory may be insufficient for Chromium; upgrade only if needed. The web launcher does not bypass CAPTCHA and cannot open an interactive login window. Use only where permitted by Naukri's terms.
