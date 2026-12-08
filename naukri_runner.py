@@ -6,6 +6,9 @@ import signal
 import subprocess
 import sys
 import threading
+import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -38,6 +41,47 @@ _ERRORS = {
 }
 
 
+_STEPS = {
+    "browser_ready": ("success", "Chromium started successfully."),
+    "home_open": ("head", "Opening Naukri homepage."),
+    "home_ready": ("success", "Naukri homepage loaded."),
+    "session_check": ("muted", "Checking whether the browser is logged in."),
+    "session_restore": ("muted", "Attempting to restore the saved session."),
+    "session_expired": ("warn", "Saved session is no longer valid."),
+    "login_open": ("head", "Opening Naukri login page."),
+    "login_ready": ("success", "Naukri login page loaded."),
+    "login_fields": ("muted", "Locating login form fields."),
+    "login_fields_missing": ("warn", "Could not find both login form fields."),
+    "login_submit": ("muted", "Submitting login form."),
+    "login_wait": ("muted", "Waiting for Naukri login response (up to 60 seconds)."),
+    "login_rejected": ("fail", "Naukri rejected the login or reported an account problem."),
+    "verification": ("warn", "Naukri requested verification."),
+    "verification_failed": ("warn", "Verification could not be completed; manual action may be required."),
+    "verification_done": ("success", "Verification step completed."),
+    "login_success": ("success", "Logged in to Naukri."),
+    "login_needed": ("warn", "Login could not be completed."),
+    "session_saved": ("success", "Browser login session saved."),
+    "search_page": ("head", "Opening a job search results page."),
+    "search_loaded": ("success", "Search results page loaded."),
+    "job_open": ("muted", "Opening and evaluating a matching job."),
+    "job_applied": ("success", "Application reported successful."),
+    "job_skipped": ("muted", "Job skipped by eligibility or search filters."),
+    "job_dry_run": ("success", "Dry run: matching job found; no application submitted."),
+    "job_failed": ("fail", "Job processing failed."),
+    "job_external": ("muted", "External application link recorded."),
+    "job_other": ("warn", "Job processing finished without a confirmed application."),
+    "limit": ("warn", "Application limit reached."),
+    "closing": ("muted", "Closing browser."),
+}
+
+def _log(rec, kind, msg):
+    rec["log_seq"] = rec.get("log_seq", 0) + 1
+    rec.setdefault("logs", []).append({"seq": rec["log_seq"],
+        "t": datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%H:%M:%S"),
+        "kind": kind, "msg": msg})
+    rec["logs"] = rec["logs"][-400:]
+
+
 def _read_events(rec):
     try:
         for raw in rec["proc"].stdout:
@@ -50,8 +94,19 @@ def _read_events(rec):
                     if stage in _STAGES:
                         rec["stage"] = stage
                         rec["events"].append(_STAGES[stage])
+                        _log(rec, "head", _STAGES[stage])
                         if stage == "Searching":
                             rec["processing"] = True
+                    if stage == "Step" and event.get("step") in _STEPS:
+                        kind, msg = _STEPS[event["step"]]
+                        _log(rec, kind, msg)
+                    if stage == "PageCount":
+                        count = max(0, min(10000, int(event.get("count", 0))))
+                        _log(rec, "muted", f"Found {count} job cards on this page.")
+                    if stage == "Error":
+                        code = event.get("error")
+                        if code in _ERRORS:
+                            _log(rec, "fail", _ERRORS[code])
                     if stage == "Counts":
                         rec["counts"] = {k: max(0, min(100000, int(event.get(k, 0))))
                                          for k in ("applied", "skipped", "failed", "dry_run")}
@@ -82,6 +137,7 @@ def status(uid):
         return {"available": enabled, "running": rec.get("running", False),
                 "prompt_password": rec.get("prompt_password", False),
                 "stage": rec.get("stage", ""), "events": rec.get("events", []), "counts": rec.get("counts", {}),
+                "run_id": rec.get("run_id", ""), "logs": list(rec.get("logs", [])),
                 "stopping": rec.get("stopping", False), "state": rec.get("state", "Idle" if enabled else "Unavailable"),
                 "message": rec.get("message", "Ready. Save your Naukri settings before starting."
                                    if enabled else "Server browser unavailable. Deploy the Docker configuration to enable website runs.")}
@@ -145,6 +201,7 @@ def _watch(uid, rec):
             if code in (-9, 137):
                 reason = "Worker was killed. Check Render memory metrics for a possible out-of-memory event."
             msg = f"{rec.get('stage', 'Preparing')}: {reason or 'Worker exited unexpectedly.'} (exit {code})"
+        _log(rec, "success" if state == "Completed" else ("fail" if state == "Failed" else "warn"), f"{state}: {msg}")
         rec.update(running=False, stopping=False, state=state, message=msg)
         rec.pop("proc", None)
 
@@ -202,7 +259,9 @@ def start(uid, dry_run, password=None):
         rec = {"proc": proc, "running": True, "stopping": False, "state": "Running",
                "had_password": bool(password), "reservation": None if dry_run else (day, used, limit),
                "stage": "Preparing", "events": [], "counts": {},
+               "run_id": uuid.uuid4().hex, "logs": [], "log_seq": 0,
                "message": "Dry run started; no applications will be submitted." if dry_run else "Application run started."}
+        _log(rec, "head", "Dry run requested; no applications will be submitted." if dry_run else "Application run requested.")
         _RUNS[uid] = rec
         rec["reader"] = threading.Thread(target=_read_events, args=(rec,), daemon=True)
         rec["reader"].start()
@@ -215,5 +274,6 @@ def stop(uid):
         rec = _RUNS.get(uid)
         if rec and rec.get("running") and not rec.get("stopping"):
             rec.update(stopping=True, state="Stopping", message="Stopping the browser run…")
+            _log(rec, "warn", "Stop requested.")
             _kill(rec["proc"], signal.SIGKILL)
         return status(uid)

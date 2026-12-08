@@ -54,13 +54,40 @@ $('#nk-login-form').onsubmit = e => {
   $('#nk-login-dialog').close();
   if(mode && mode.uid === auth?.currentUser?.uid && password) nkRunAction('start',mode.dry,password,true);
 };
+let nkConsoleRun='', nkConsoleCleared=0, nkConsoleLast=0;
+function nkConsoleReset(){
+  nkConsoleRun=''; nkConsoleCleared=0; nkConsoleLast=0;
+  $('#nk-console').replaceChildren();
+  $('#nk-console-status').textContent='Idle';
+  $('#nk-console-stop').disabled=true;
+}
+function nkConsoleFill(s){
+  const c=$('#nk-console'), rid=s.run_id||'';
+  if(rid!==nkConsoleRun){ nkConsoleReset(); nkConsoleRun=rid; }
+  $('#nk-console-status').textContent=s.running?(s.stopping?'Stopping':'Running'):s.state;
+  $('#nk-console-stop').disabled=nkAction||!s.running||s.stopping;
+  const stick=c.scrollTop+c.clientHeight>=c.scrollHeight-40;
+  if(rid && !nkConsoleLast && !nkConsoleCleared) c.replaceChildren();
+  for(const l of (s.logs||[])){
+    if(l.seq<=Math.max(nkConsoleCleared,nkConsoleLast)) continue;
+    const line=document.createElement('div'), time=document.createElement('span');
+    line.className='l '+(['success','fail','warn','muted','head'].includes(l.kind)?l.kind:'muted');
+    time.className='t'; time.textContent=l.t; line.append(time,document.createTextNode(l.msg));
+    c.append(line); nkConsoleLast=l.seq;
+  }
+  while(c.childElementCount>400) c.firstElementChild.remove();
+  if(stick) c.scrollTop=c.scrollHeight;
+}
+$('#nk-console-clear').onclick=()=>{nkConsoleCleared=nkConsoleLast;$('#nk-console').replaceChildren();};
+$('#nk-console-stop').onclick=()=>nkRunAction('stop');
+$('#nk-view-console').onclick=()=>{show('console');$('#nk-console-panel').scrollIntoView({block:'start'});nkPoll();};
 function nkRunFill(s){
   $('#nk-run-state').textContent = s.running ? (s.stopping ? 'Stopping' : 'Running') : s.state;
   $('#nk-run-message').textContent = s.message;
   $('#nk-stage').textContent = s.stage ? 'Stage: '+s.stage : '';
   const c=s.counts||{};
   $('#nk-counts').textContent = s.stage ? `Applied: ${c.applied||0} · Skipped: ${c.skipped||0} · Failed: ${c.failed||0} · Dry-run matches: ${c.dry_run||0}` : '';
-  $('#nk-events').textContent = (s.events||[]).join('\n');
+  nkConsoleFill(s);
   $('#nk-start').disabled = nkAction || !s.available || s.running;
   $('#nk-preview').disabled = nkAction || !s.available || s.running;
   $('#nk-stop').disabled = nkAction || !s.running || s.stopping;
@@ -92,7 +119,7 @@ async function nkRunAction(action, dry=false, password=null, confirmed=false){
   if(action==='start' && !confirmed && !dry &&
      !confirm('Start submitting Naukri applications using your SAVED preferences and limits?')) return;
   nkAction = true;
-  $('#nk-start').disabled = $('#nk-preview').disabled = $('#nk-stop').disabled = true;
+  $('#nk-start').disabled = $('#nk-preview').disabled = $('#nk-stop').disabled = $('#nk-console-stop').disabled = true;
   try{
     const body={dry_run:dry};
     if(password!==null) body.password=password;
@@ -113,5 +140,5 @@ $('#nk-stop').onclick = () => nkRunAction('stop');
 if(auth) auth.onAuthStateChanged(u => {
   clearInterval(nkPollTimer);
   if(u){ nkLoad(); nkPoll(); nkPollTimer=setInterval(nkPoll,4000); }
-  else { NK=null; nkPending=null; if($('#nk-login-dialog').open) $('#nk-login-dialog').close(); $('#nk-start').disabled=$('#nk-preview').disabled=$('#nk-stop').disabled=true; $('#nk-run-message').textContent='Sign in to run.'; }
+  else { NK=null; nkPending=null; nkConsoleReset(); if($('#nk-login-dialog').open) $('#nk-login-dialog').close(); $('#nk-start').disabled=$('#nk-preview').disabled=$('#nk-stop').disabled=true; $('#nk-run-message').textContent='Sign in to run.'; }
 });

@@ -15,7 +15,7 @@ from naukri_bot.browser import go, human_click, human_scroll, human_type, page_t
 from naukri_bot.external import ExternalApplier
 from naukri_bot.selfheal import Healer
 from naukri_bot.session import clear_session, restore_session, save_session
-from naukri_bot import verification
+from naukri_bot import verification, web_progress
 from naukri_bot.util import (append_history, applied_today, human_sleep, job_id_from_url, logger, read_history,
                           slugify)
 
@@ -166,6 +166,7 @@ class NaukriBot:
     def _remember(self) -> None:
         """Save the login cookies so the next run (even headless) needs no login."""
         if save_session(self.d, self.cfg):
+            web_progress.emit("Step", step="session_saved")
             logger.info("Login saved - you will not be asked again.")
 
     def ensure_login(self, force: bool = False) -> None:
@@ -173,7 +174,9 @@ class NaukriBot:
         In headless mode there is nobody to type, so the last step is replaced by a clear error.
         force=True: Naukri bounced us to the login page although a login cookie exists, so that cookie is dead -
         throw it (and the saved copy) away and log in again."""
+        web_progress.emit("Step", step="home_open")
         go(self.d, HOME, self.cfg)
+        web_progress.emit("Step", step="home_ready")
         if force:
             self.relogins += 1
             if self.relogins > 3:
@@ -185,28 +188,38 @@ class NaukriBot:
             clear_session(self.cfg)
             logger.info("The Naukri session is no longer valid - logging in again.")
             go(self.d, HOME, self.cfg)
+        web_progress.emit("Step", step="session_check")
         if self.logged_in():
+            web_progress.emit("Step", step="login_success")
             logger.info("Logged in to Naukri.")
             self._remember()
             return
+        web_progress.emit("Step", step="session_restore")
         if restore_session(self.d, self.cfg):
+            web_progress.emit("Step", step="home_open")
             go(self.d, HOME, self.cfg)
+            web_progress.emit("Step", step="home_ready")
             if self.logged_in():
+                web_progress.emit("Step", step="login_success")
                 logger.info("Logged in to Naukri using the saved session.")
                 self._remember()
                 return
+            web_progress.emit("Step", step="session_expired")
             logger.info("The saved session has expired.")
         acc = self.cfg["account"]
         headless = bool(self.run_cfg.get("headless"))
         if not acc.get("manual_login") and acc.get("username") and acc.get("password"):
             if self._auto_login(acc) and self.logged_in():
+                web_progress.emit("Step", step="login_success")
                 self._remember()
                 return
             if headless:
+                web_progress.emit("Step", step="login_needed")
                 raise NeedLogin("automatic Naukri login did not finish (wrong password, CAPTCHA or an OTP that could not be read "
                                 "from your mailbox). Log in once in a visible window: python -m naukri_bot.run --login")
             logger.info("Automatic login did not finish (captcha / OTP?). Please complete it in the Chrome window.")
         elif headless:
+            web_progress.emit("Step", step="login_needed")
             raise NeedLogin("not logged in to Naukri and headless mode has no window to log in. Log in ONCE with a visible "
                             "window: python -m naukri_bot.run --login   (afterwards headless runs reuse the login), "
                             "or save your Naukri username + password so the bot can log in itself.")
@@ -226,21 +239,27 @@ class NaukriBot:
 
     def _auto_login(self, acc: dict) -> bool:
         """Type username/password; if Naukri asks for an e-mailed code, read it from the mailbox. True = logged in."""
+        web_progress.emit("Step", step="login_open")
         go(self.d, LOGIN_URL, self.cfg)
+        web_progress.emit("Step", step="login_ready")
+        web_progress.emit("Step", step="login_fields")
         u = self.h.find("login_username", timeout=8)
         p = self.h.find("login_password", timeout=3)
         if not (u and p):
+            web_progress.emit("Step", step="login_fields_missing")
             return self.logged_in()
         t_submit = time.time()
         human_click(self.d, u); human_type(u, acc["username"])
         human_sleep(self.run_cfg["delay_between_actions"])
         human_click(self.d, p); human_type(p, acc["password"])
         human_sleep(self.run_cfg["delay_between_actions"])
+        web_progress.emit("Step", step="login_submit")
         btn = self.h.find("login_submit", timeout=3)
         if btn:
             human_click(self.d, btn)
         else:
             p.send_keys(Keys.ENTER)
+        web_progress.emit("Step", step="login_wait")
         verify_tries = 0
         end = time.time() + 60
         while time.time() < end:
@@ -249,17 +268,21 @@ class NaukriBot:
                 return True
             text = page_text(self.d)[:2500]
             if WRONG_LOGIN_RE.search(text):
+                web_progress.emit("Step", step="login_rejected")
                 logger.info("Naukri rejected the username/password. Fix them (Settings -> Naukri) and try again.")
                 return False
             if verify_tries < 2 and verification.wants_verification(self.d):
                 verify_tries += 1
+                web_progress.emit("Step", step="verification")
                 logger.info("Naukri asks for a verification code.")
                 senders = (self.cfg.get("mail") or {}).get("naukri_senders") or []
                 mb = self.mailbox
                 if not verification.try_verify(self.d, self.cfg, mb, t_submit - 20, senders, "naukri.com"):
+                    web_progress.emit("Step", step="verification_failed")
                     logger.info("  could not complete it from the mailbox (%s)",
                                 getattr(mb, "error", "") or "no mailbox access, or the code goes to your phone")
                     return False
+                web_progress.emit("Step", step="verification_done")
                 end = time.time() + 30
         return self.logged_in()
 
@@ -267,7 +290,9 @@ class NaukriBot:
     def collect_jobs(self, keyword: str, location: str, page: int) -> list[Job]:
         url = build_search_url(keyword, location, page, self.cfg)
         logger.info("Search: %r in %r page %d", keyword, location, page)
+        web_progress.emit("Step", step="search_page")
         go(self.d, url, self.cfg)
+        web_progress.emit("Step", step="search_loaded")
         human_scroll(self.d)
         cards = self.h.find_all("job_card", timeout=8)
         jobs: list[Job] = []
@@ -286,6 +311,7 @@ class NaukriBot:
                                 company=txt("card_company"), experience=txt("card_exp"), location=txt("card_loc")))
             except WebDriverException:
                 continue
+        web_progress.emit("PageCount", count=len(jobs))
         logger.info("  found %d jobs on this page", len(jobs))
         return jobs
 
@@ -312,10 +338,12 @@ class NaukriBot:
         reason = self.prefilter(job)
         if reason:
             self.stats["skipped"] += 1
+            web_progress.emit("Step", step="job_skipped")
             logger.info("- skip: %s @ %s (%s)", job.title, job.company, reason)
             self._log(self.failed_csv, job, "skipped", reason)
             web_progress.emit("Counts", **{k: self.stats[k] for k in ("applied", "skipped", "failed", "dry_run")})
             return "skipped"
+        web_progress.emit("Step", step="job_open")
         logger.info("* %s @ %s [%s] %s", job.title, job.company, job.experience, job.location)
         list_handle = self.d.current_window_handle
         opened_tab = self._open_job_tab(job, list_handle)
@@ -332,6 +360,7 @@ class NaukriBot:
         finally:
             self._back_to_list(list_handle, opened_tab)
         self.stats[status] += 1
+        web_progress.emit("Step", step={"applied": "job_applied", "external": "job_external", "dry_run": "job_dry_run", "skipped": "job_skipped", "failed": "job_failed"}.get(status, "job_other"))
         if status == "applied":
             self._log(self.applied_csv, job, "applied", note)
             logger.info("  APPLIED  ✓")

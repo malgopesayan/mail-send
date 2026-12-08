@@ -163,3 +163,14 @@ def test_web_error_classification():
     assert classify(RuntimeError("Chrome instance exited")) == "browser_start"
     assert classify(RuntimeError("Cannot allocate memory")) == "memory"
     assert classify(RuntimeError("secret token example")) == "unexpected"
+
+
+def test_web_console_log_is_bounded_and_ordered():
+    import naukri_runner
+    rec = {}
+    for i in range(405):
+        naukri_runner._log(rec, "muted", f"Step {i}")
+    assert len(rec["logs"]) == 400
+    assert rec["logs"][0]["seq"] == 6
+    assert rec["logs"][-1]["seq"] == 405
+    assert rec["logs"][-1]["kind"] == "muted"

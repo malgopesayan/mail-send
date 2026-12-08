@@ -150,6 +150,7 @@ def main(argv=None) -> int:
                     "yes" if session.has_saved_session(cfg) else "no", mailbox.describe())
         web_progress.emit("Starting browser")
         driver = create_driver(cfg)
+        web_progress.emit("Step", step="browser_ready")
         if a.external_url:
             from types import SimpleNamespace
             from naukri_bot.answers import Answerer
@@ -195,6 +196,8 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         logger.info("Stopped by user.")
     finally:
+        if driver is not None:
+            web_progress.emit("Step", step="closing")
         close_driver(driver)
     return code
 
