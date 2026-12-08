@@ -19,6 +19,9 @@ import config
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.send", "openid",
           "https://www.googleapis.com/auth/userinfo.email"]
+# OPTIONAL second permission, only asked when the user presses "Allow reading verification codes" (Naukri bot).
+# Sending keeps working exactly as before without it.
+READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 
@@ -47,12 +50,12 @@ def client_for(secrets: dict) -> dict | None:
     return None
 
 
-def auth_url(client: dict, state: str) -> str:
+def auth_url(client: dict, state: str, read: bool = False) -> str:
     return AUTH_URI + "?" + urlencode({
         "client_id": client["client_id"],
         "redirect_uri": config.GMAIL_REDIRECT_URI,
         "response_type": "code",
-        "scope": " ".join(SCOPES),
+        "scope": " ".join(SCOPES + ([READ_SCOPE] if read else [])),
         "access_type": "offline",
         # select_account => the user can pick ANY Google account to send from.
         # consent        => forces Google to return a refresh_token every time.
@@ -63,6 +66,12 @@ def auth_url(client: dict, state: str) -> str:
 
 def exchange_code(client: dict, code: str) -> tuple[str, str]:
     """Returns (refresh_token, gmail_address)."""
+    got = exchange_code_ex(client, code)
+    return got["refresh_token"], got["email"]
+
+
+def exchange_code_ex(client: dict, code: str) -> dict:
+    """Returns {"refresh_token", "email", "can_read"} - can_read = the optional read permission was granted."""
     r = requests.post(TOKEN_URI, timeout=30, data={
         "code": code, "client_id": client["client_id"], "client_secret": client["client_secret"],
         "redirect_uri": config.GMAIL_REDIRECT_URI, "grant_type": "authorization_code"})
@@ -76,7 +85,8 @@ def exchange_code(client: dict, code: str) -> tuple[str, str]:
         raise RuntimeError("The 'send email' permission was not ticked on the consent screen.")
     info = requests.get("https://www.googleapis.com/oauth2/v3/userinfo", timeout=20,
                         headers={"Authorization": f"Bearer {tok['access_token']}"}).json()
-    return tok["refresh_token"], info.get("email", "")
+    return {"refresh_token": tok["refresh_token"], "email": info.get("email", ""),
+            "can_read": READ_SCOPE in tok.get("scope", "")}
 
 
 class GmailSender:

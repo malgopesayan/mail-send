@@ -1,0 +1,36 @@
+'use strict';
+/* Settings -> Naukri auto-apply. Separate from app.js on purpose: it only talks to /api/naukri and /api/gmail/auth-url. */
+let NK = null;
+const nkLines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+function nkFill(d){
+  NK = d; const s = d.settings, p = s.profile || {};
+  $('#nk-user').value = d.account.username || '';
+  $('#nk-pass').value = '';
+  $('#nk-pw-state').textContent = d.account.password_saved ? '● saved' : '';
+  $('#nk-kw').value = (s.keywords || []).join('\n'); $('#nk-loc').value = (s.locations || []).join('\n');
+  $('#nk-exp').value = s.experience; $('#nk-run').value = s.max_per_run; $('#nk-day').value = s.max_per_day;
+  $('#nk-cctc').value = p.current_ctc_lpa || ''; $('#nk-ectc').value = p.expected_ctc_lpa || ''; $('#nk-notice').value = p.notice_period_days ?? 30;
+  $('#nk-headless').checked = !!s.headless; $('#nk-dry').checked = !!s.dry_run; $('#nk-otp').checked = s.use_mail_otp !== false;
+  const m = d.mail;
+  $('#nk-mail-state').innerHTML = m.gmail_can_read ? '<span class="ok">● Gmail can read verification codes</span>'
+    : (m.gmail_connected ? '<span class="sub">○ Gmail connected for sending only</span>' : '<span class="bad">○ Connect Gmail first (Gmail panel above)</span>');
+  $('#nk-readperm').hidden = !m.gmail_connected || m.gmail_can_read;
+  const st = d.status || {};
+  $('#nk-status').textContent = st.session === 'needs_login' ? '⚠ login needed — run the login command'
+    : (st.last_run ? `last run ${st.last_run}${st.last_summary ? ' · ' + st.last_summary : ''}` : '');
+  $('#nk-cmd-login').textContent = `python -m naukri_bot.run --uid ${d.uid} --login      # once: visible window, then never again`;
+  $('#nk-cmd-run').textContent = `python -m naukri_bot.run --uid ${d.uid}               # add --headless for no window`;
+}
+async function nkLoad(){ try{ nkFill(await api('/api/naukri')); }catch(e){ /* panel stays empty if the API is unreachable */ } }
+$('#nk-save').onclick = e => busy(e.currentTarget, async () => { try{
+  const body = {
+    username: $('#nk-user').value, keywords: nkLines('#nk-kw'), locations: nkLines('#nk-loc'),
+    experience: +$('#nk-exp').value || 0, max_per_run: +$('#nk-run').value || 20, max_per_day: +$('#nk-day').value || 40,
+    headless: $('#nk-headless').checked, dry_run: $('#nk-dry').checked, use_mail_otp: $('#nk-otp').checked,
+    profile: {current_ctc_lpa: +$('#nk-cctc').value || 0, expected_ctc_lpa: +$('#nk-ectc').value || 0,
+              notice_period_days: +$('#nk-notice').value || 0, total_experience_years: +$('#nk-exp').value || 0}};
+  const pw = $('#nk-pass').value; if(pw) body.password = pw;
+  nkFill(await api('/api/naukri', {method:'PUT', body})); toast('Naukri settings saved', 'good');
+}catch(x){ toast(x.message, 'bad'); } });
+$('#nk-readperm').onclick = e => busy(e.currentTarget, async () => { try{ const r = await api('/api/gmail/auth-url?read=true'); location.href = r.url; }catch(x){ toast(x.message, 'bad'); } });
+auth.onAuthStateChanged(u => { if(u) nkLoad(); });

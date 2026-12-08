@@ -46,6 +46,12 @@ The button that starts a run also stops it. The item in progress finishes first.
 ### Look
 Light/dark switch, glass panels, animated logo. To use your own icon, add `static/logo.png` (or `.svg/.jpg/.webp`).
 
+## Naukri auto-apply (new)
+A second channel next to the LinkedIn mailer: `naukri_bot/` applies to Naukri jobs in real Chrome. Settings (login, keywords, headless, limits)
+are in **Settings -> Naukri auto-apply**; log in **once** and the session is remembered; optional **headless** mode; verification codes
+are read from your connected Gmail (optional read-only permission); it reuses your saved NVIDIA key. The LinkedIn pipeline is unchanged.
+It runs on a computer with Chrome, not on Render - see [`naukri_bot/README.md`](naukri_bot/README.md).
+
 ## Tracking, safety and extras
 
 | Feature | Where | Notes |
@@ -141,5 +147,5 @@ uvicorn main:app --reload
 
 ## Files
 `main.py` routes · `pipeline.py` search/process/send · `scheduler.py` per-user cron · `llm.py` Groq/NVIDIA router · `ai.py` prompts+HarvestAPI ·
-`assistant.py` chat + approvals · `matching.py` relevance and safety rules · `gmail_service.py` per-user OAuth+send · `db.py` Firestore · `storage.py` Supabase · `crypto.py` · `auth.py` · `static/index.html` + `app.js` + `theme.css` UI.
+`assistant.py` chat + approvals · `matching.py` relevance and safety rules · `gmail_service.py` per-user OAuth+send · `naukri_api.py` + `naukri_bot/` Naukri auto-apply · `db.py` Firestore · `storage.py` Supabase · `crypto.py` · `auth.py` · `static/index.html` + `app.js` + `theme.css` UI.
 "# mail-send" 

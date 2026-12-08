@@ -1,0 +1,7 @@
+# Only needed on the machine that runs the Naukri bot (needs Google Chrome). The Render web service does NOT need these.
+-r ../requirements.txt
+selenium>=4.20
+undetected-chromedriver
+setuptools            # needed by undetected-chromedriver on newer Python
+beautifulsoup4
+lxml

@@ -1,0 +1,13 @@
+{
+  "account": { "username": "you@example.com", "password": "", "manual_login": true },
+  "ai": { "api_key": "", "model": "nvidia/nemotron-3-ultra-550b-a55b" },
+  "mail": { "provider": "imap", "imap_host": "imap.gmail.com", "imap_user": "you@gmail.com", "imap_password": "" },
+  "profile": {
+    "first_name": "", "last_name": "", "email": "", "phone": "", "current_city": "",
+    "total_experience_years": 1.5, "skill_years": {"python": 1.5}, "skills": ["Python"],
+    "current_ctc_lpa": 0, "expected_ctc_lpa": 0, "notice_period_days": 30,
+    "resume_path": "/path/to/resume.pdf", "extra_facts": ""
+  },
+  "search": { "keywords": ["Python Developer"], "locations": ["Pune", "Remote"], "experience": 1 },
+  "run": { "headless": false, "dry_run": true, "max_applies_per_run": 20, "max_applies_per_day": 40 }
+}

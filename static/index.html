@@ -660,6 +660,39 @@ a.btn{text-decoration:none;color:var(--text)}
     </div>
   </div>
 
+  <div class="panel" id="p-naukri">
+    <div class="ph"><h2>Naukri auto-apply</h2><span class="sub" id="nk-status"></span></div>
+    <div class="pb">
+      <div class="hint" style="margin-bottom:12px">The Naukri bot needs a real Chrome, so it runs on your PC or a server — not on this website. These settings are saved here (password encrypted); start it with the command below. LinkedIn mailing is not affected.</div>
+      <div class="grid2">
+        <div><label class="f">Naukri login (e-mail / username)</label><input type="text" id="nk-user" autocomplete="off"></div>
+        <div><label class="f">Naukri password <span class="sub" id="nk-pw-state"></span></label><input type="password" id="nk-pass" autocomplete="new-password" placeholder="leave empty = keep / log in by hand once"></div>
+      </div>
+      <div class="hint">Log in <b>once</b>: with no password saved, the first run opens a Chrome window for you; afterwards the login is remembered and you are not asked again. With a password saved the bot logs in by itself and reads e-mailed codes from your Gmail.</div>
+      <div class="grid2" style="margin-top:10px">
+        <div><label class="f">Job keywords (one per line)</label><textarea id="nk-kw" rows="3" placeholder="AI Engineer&#10;Python Developer"></textarea></div>
+        <div><label class="f">Locations (one per line)</label><textarea id="nk-loc" rows="3" placeholder="Pune&#10;Remote"></textarea></div>
+      </div>
+      <div class="grid3" style="margin-top:10px">
+        <div><label class="f">Your experience (years)</label><input type="number" id="nk-exp" min="0" max="30"></div>
+        <div><label class="f">Max applies per run</label><input type="number" id="nk-run" min="1" max="60"></div>
+        <div><label class="f">Max applies per day</label><input type="number" id="nk-day" min="1" max="100"></div>
+        <div><label class="f">Current CTC (LPA)</label><input type="number" id="nk-cctc" step="0.1" min="0"></div>
+        <div><label class="f">Expected CTC (LPA)</label><input type="number" id="nk-ectc" step="0.1" min="0"></div>
+        <div><label class="f">Notice period (days)</label><input type="number" id="nk-notice" min="0" max="365"></div>
+      </div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="nk-headless"> Headless mode — run without a visible browser window</label>
+      <label class="check"><input type="checkbox" id="nk-dry"> Dry run — open jobs but never press Apply</label>
+      <label class="check"><input type="checkbox" id="nk-otp"> Read verification codes (OTP / “confirm your e-mail”) from my connected Gmail</label>
+      <div class="stat-line" style="margin-top:8px"><span id="nk-mail-state"></span></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="nk-readperm">Allow reading verification codes</button></div>
+      <div class="hint">This asks Google for an extra <i>read-only</i> Gmail permission. It is only used while the bot waits for a code (newest mails from the last minutes, never stored). Sending e-mails keeps working without it.</div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="nk-save">Save Naukri settings</button></div>
+      <div class="hint" style="margin-top:12px">Start it on a computer with Chrome and this project’s <span class="mono">.env</span>:<br>
+        <code class="uri" id="nk-cmd-login"></code><code class="uri" id="nk-cmd-run"></code></div>
+    </div>
+  </div>
+
   <button class="btn primary lg" id="save-all">Save profile &amp; preferences</button>
 
   <div class="panel" style="margin-top:18px">
@@ -750,5 +783,6 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="/config.js"></script>
 <script src="/static/app.js?v=5"></script>
 <script src="/static/features.js"></script>
+<script src="/static/naukri.js"></script>
 </body>
 </html>
