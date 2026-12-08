@@ -56,6 +56,8 @@ _STEPS = {
     "login_open": ("head", "Opening Naukri login page."),
     "login_ready": ("success", "Naukri login page loaded."),
     "login_fields": ("muted", "Locating login form fields."),
+    "login_form_wait": ("muted", "Waiting up to 45 seconds for the login form to render."),
+    "login_form_ready": ("success", "Visible username and password fields found on Naukri."),
     "login_fields_missing": ("warn", "Could not find both login form fields."),
     "login_submit": ("muted", "Submitting login form."),
     "login_wait": ("muted", "Waiting for Naukri login response (up to 60 seconds)."),
@@ -77,6 +79,19 @@ _STEPS = {
     "job_other": ("warn", "Job processing finished without a confirmed application."),
     "limit": ("warn", "Application limit reached."),
     "closing": ("muted", "Closing browser."),
+}
+
+_LOGIN_ERRORS = {
+    "access_denied": "Naukri returned an access-denied or blocked page. Use Naukri directly or an authorized integration.",
+    "challenge": "Naukri requires a human security check. Complete verification directly on Naukri; the server will not bypass it.",
+    "unexpected_origin": "The browser was redirected away from the expected Naukri HTTPS origin. No credentials were entered.",
+    "browser_error": "Browser could not inspect the login page or received a network error page.",
+    "missing_both": "Neither visible login field was found after waiting 45 seconds. No credentials were entered.",
+    "missing_username": "The password field exists, but the username field was not found. No credentials were entered.",
+    "missing_password": "The username field exists, but the password field was not found. No credentials were entered.",
+    "rejected": "Naukri reported a credential or account problem after login submission.",
+    "verification_failed": "Naukri requires verification that the current login flow could not complete.",
+    "response_timeout": "The login form was submitted, but login could not be confirmed before the timeout.",
 }
 
 def _log(rec, kind, msg):
@@ -105,6 +120,9 @@ def _read_events(rec):
                     if stage == "Step" and event.get("step") in _STEPS:
                         kind, msg = _STEPS[event["step"]]
                         _log(rec, kind, msg)
+                    if stage == "LoginDiagnostic" and event.get("reason") in _LOGIN_ERRORS:
+                        rec["login_error"] = event["reason"]
+                        _log(rec, "warn", _LOGIN_ERRORS[event["reason"]])
                     if stage == "PageCount":
                         count = max(0, min(10000, int(event.get("count", 0))))
                         _log(rec, "muted", f"Found {count} job cards on this page.")
@@ -193,11 +211,12 @@ def _watch(uid, rec):
             except Exception:
                 pass
         elif code == 3:
-            rec["prompt_password"] = not rec["had_password"]
+            reason = _LOGIN_ERRORS.get(rec.get("login_error"))
+            rec["prompt_password"] = not rec["had_password"] and not reason
             state = "Login needed"
-            msg = ("Your Naukri session needs login. Enter your password to continue."
+            msg = (reason or ("Your Naukri session needs login. Enter your password to continue."
                    if rec["prompt_password"] else
-                   "Login failed. Check your password or any verification requested by Naukri, then try again.")
+                   "Login could not be confirmed. Check the detailed console before retrying."))
         elif code == 2:
             state, msg = "Login needed", "Session expired during the run. Some applications may already have been submitted. Start again to log in."
         else:

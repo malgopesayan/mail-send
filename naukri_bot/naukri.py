@@ -243,11 +243,23 @@ class NaukriBot:
         go(self.d, LOGIN_URL, self.cfg)
         web_progress.emit("Step", step="login_ready")
         web_progress.emit("Step", step="login_fields")
-        u = self.h.find("login_username", timeout=8)
-        p = self.h.find("login_password", timeout=3)
-        if not (u and p):
-            web_progress.emit("Step", step="login_fields_missing")
-            return self.logged_in()
+        if self.run_cfg.get("standard_browser"):
+            from naukri_bot.login_dom import wait_for_form, allowed_login_origin
+            web_progress.emit("Step", step="login_form_wait")
+            u, p, result = wait_for_form(self.d, timeout=45)
+            if result != "ready":
+                web_progress.emit("LoginDiagnostic", reason=result)
+                return False
+            if not allowed_login_origin(self.d.current_url):
+                web_progress.emit("LoginDiagnostic", reason="unexpected_origin")
+                return False
+            web_progress.emit("Step", step="login_form_ready")
+        else:
+            u = self.h.find("login_username", timeout=8)
+            p = self.h.find("login_password", timeout=3)
+            if not (u and p):
+                web_progress.emit("Step", step="login_fields_missing")
+                return self.logged_in()
         t_submit = time.time()
         human_click(self.d, u); human_type(u, acc["username"])
         human_sleep(self.run_cfg["delay_between_actions"])
@@ -269,6 +281,7 @@ class NaukriBot:
             text = page_text(self.d)[:2500]
             if WRONG_LOGIN_RE.search(text):
                 web_progress.emit("Step", step="login_rejected")
+                web_progress.emit("LoginDiagnostic", reason="rejected")
                 logger.info("Naukri rejected the username/password. Fix them (Settings -> Naukri) and try again.")
                 return False
             if verify_tries < 2 and verification.wants_verification(self.d):
@@ -279,12 +292,16 @@ class NaukriBot:
                 mb = self.mailbox
                 if not verification.try_verify(self.d, self.cfg, mb, t_submit - 20, senders, "naukri.com"):
                     web_progress.emit("Step", step="verification_failed")
+                    web_progress.emit("LoginDiagnostic", reason="verification_failed")
                     logger.info("  could not complete it from the mailbox (%s)",
                                 getattr(mb, "error", "") or "no mailbox access, or the code goes to your phone")
                     return False
                 web_progress.emit("Step", step="verification_done")
                 end = time.time() + 30
-        return self.logged_in()
+        ok = self.logged_in()
+        if not ok:
+            web_progress.emit("LoginDiagnostic", reason="response_timeout")
+        return ok
 
     # ================================================================== search + cards
     def collect_jobs(self, keyword: str, location: str, page: int) -> list[Job]:

@@ -192,3 +192,25 @@ def test_web_navigation_retries_once(monkeypatch):
     monkeypatch.setattr(browser, "human_sleep", lambda n: None)
     browser.go(driver, "https://example.com", {"run": {"standard_browser": True, "delay_between_actions": [0, 0]}})
     assert driver.calls == 2
+
+
+def test_web_login_page_classification():
+    from naukri_bot.login_dom import allowed_login_origin, classify_page
+    assert allowed_login_origin("https://www.naukri.com/nlogin/login")
+    assert not allowed_login_origin("https://www.naukri.com.example.org/login")
+    assert not allowed_login_origin("http://www.naukri.com/login")
+    assert classify_page("Access Denied", "") == "access_denied"
+    assert classify_page("Just a moment", "") == "challenge"
+    assert classify_page("Naukri Login", "Email ID / Username Password") == "normal"
+
+
+def test_web_login_form_wait_does_not_enter_credentials(monkeypatch):
+    from naukri_bot.login_dom import wait_for_form
+    class Driver:
+        current_url = "https://www.naukri.com/nlogin/login"
+        title = "Access Denied"
+        def execute_script(self, script):
+            return "Request blocked"
+        def find_elements(self, *args):
+            raise AssertionError("No form lookup on blocked page")
+    assert wait_for_form(Driver(), timeout=0) == (None, None, "access_denied")
