@@ -1,10 +1,21 @@
 name: build-agent
-# Builds "JobMailer Agent.exe" on a Windows runner. Run it from the Actions tab (Run workflow), then download the
-# artifact "JobMailer-Agent-windows". Nothing here touches your Render service.
+# Build the Windows agent and refresh the stable public release used by the website.
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - 'naukri_bot/**'
+      - '.github/workflows/build-agent.yml'
     tags: ["agent-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-agent-release
+  cancel-in-progress: false
 
 jobs:
   windows-exe:
@@ -22,10 +33,26 @@ jobs:
       - name: Build
         run: pyinstaller agent/JobMailerAgent.spec --noconfirm --distpath agent/dist --workpath agent/build
       - name: Smoke test the exe starts
-        shell: cmd
-        run: '"agent\dist\JobMailer Agent.exe" --version'
+        shell: pwsh
+        run: |
+          & "./agent/dist/JobMailer Agent.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare stable download
+        shell: pwsh
+        run: Copy-Item -LiteralPath "agent/dist/JobMailer Agent.exe" -Destination "agent/dist/JobMailer-Agent.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: JobMailer-Agent-windows
-          path: agent/dist/JobMailer Agent.exe
+          path: agent/dist/JobMailer-Agent.exe
           if-no-files-found: error
+      - name: Publish stable Windows download
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view windows-agent --json tagName
+          if ($LASTEXITCODE -ne 0) { throw "The existing windows-agent release could not be accessed." }
+          gh release upload windows-agent "agent/dist/JobMailer-Agent.exe" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
