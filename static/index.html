@@ -687,11 +687,12 @@ a.btn{text-decoration:none;color:var(--text)}
     <div class="pb">
       <p class="hint" style="margin-top:0">Naukri tends to block browsers that run on servers (and a free Render server has too little memory for Chrome), so the applying happens in <b>Chrome on your own Windows PC</b>.
         This website only sends the commands (Start, Stop, Dry run) and shows the progress. The small <b>JobMailer Agent</b> program on your PC does the browsing.</p>
-      <div class="hint">1. Install and open <b>JobMailer Agent</b> on the PC that has Google Chrome (see <span class="mono">agent/README.md</span>).<br>
+      <div class="hint">1. Download and open <b>JobMailer Agent</b> on your Windows PC with Google Chrome installed.<br>
         2. Press <b>Connect a PC</b> below and paste the code into the agent window — once.<br>
         3. Keep the agent running (you can minimize it). Press <b>Start auto-apply</b> here whenever you like.<br>
         The first run opens Chrome on your PC: log in to Naukri there once, and it is remembered.</div>
       <div class="row" style="margin-top:10px">
+        <a class="btn" href="https://github.com/malgopesayan/mail-send/releases/download/windows-agent/JobMailer-Agent.exe" id="nk-agent-download" aria-label="Download JobMailer Agent for Windows"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> Download Agent (.exe)</a>
         <button class="btn primary" id="nk-agent-pair">Connect a PC</button>
         <button class="btn danger" id="nk-agent-revoke" hidden>Disconnect this PC</button>
       </div>
