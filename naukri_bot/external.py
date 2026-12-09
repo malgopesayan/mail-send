@@ -142,6 +142,102 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
+
+# Social/contact links must come from candidate data, never a generated answer.
+_SOCIAL_HOSTS = {
+    "linkedin": ("linkedin.com",),
+    "github": ("github.com",),
+    "facebook": ("facebook.com", "fb.com"),
+    "twitter": ("twitter.com", "x.com"),
+    "instagram": ("instagram.com",),
+}
+_SOCIAL_KEYS = {
+    "linkedin": ("linkedin_url", "linkedin", "linkedin_profile"),
+    "github": ("github_url", "github", "github_profile"),
+    "facebook": ("facebook_url", "facebook"),
+    "twitter": ("twitter_url", "x_url", "twitter", "x", "twitter_handle"),
+    "instagram": ("instagram_url", "instagram"),
+    "website": ("website_url", "portfolio_url", "personal_website", "website", "portfolio"),
+}
+
+def link_field(item: dict, label: str = "") -> str | None:
+    """Identify URL fields from the actual control, not the AI's proposed question."""
+    if item.get("tag") not in (None, "", "input", "textarea"):
+        return None
+    parts = [str(item.get(k) or "") for k in ("label", "name", "placeholder", "id", "sel")]
+    parts.append(label or "")
+    # Split camelCase identifiers before checking platform names.
+    desc = " ".join(norm(re.sub(r"([a-z])([A-Z])", r"\1 \2", p)) for p in parts)
+    for platform in ("linkedin", "github", "facebook", "instagram", "twitter"):
+        if re.search(r"\b" + platform + r"\b", desc) or platform in desc.replace(" ", ""):
+            return platform
+    if re.search(r"\bx (?:profile|url|handle|link|formerly)\b", desc) or any(
+            norm(p) == "x" for p in parts):
+        return "twitter"
+    if item.get("type") == "url" or re.search(r"\b(?:website|portfolio|url|social link|profile link)\b", desc):
+        return "website"
+    return None
+
+def validated_profile_link(value, platform: str) -> str | None:
+    value = str(value or "").strip()
+    if not value or len(value) > 500 or re.search(r"\s", value):
+        return None
+    if not re.match(r"^https?://", value, re.I):
+        if not re.match(r"^(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?:/|$)", value, re.I):
+            return None
+        value = "https://" + value
+    try:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if (parsed.scheme not in ("http", "https") or not host or "." not in host
+                or parsed.username or parsed.password or parsed.port not in (None, 80, 443)):
+            return None
+    except ValueError:
+        return None
+    if platform == "website":
+        # Generic URL fields must use explicit website/portfolio profile data.
+        return value
+    if not any(host == d or host.endswith("." + d) for d in _SOCIAL_HOSTS[platform]):
+        return None
+    path = parsed.path.rstrip("/")
+    if platform == "linkedin":
+        if not re.fullmatch(r"/in/[a-zA-Z0-9_%.-]+", path, re.I):
+            return None
+    elif platform in ("github", "twitter", "instagram"):
+        if not re.fullmatch(r"/[a-zA-Z0-9_.-]+", path):
+            return None
+        if path.lower() in ("/home", "/login", "/signup", "/explore", "/settings", "/share", "/intent", "/search"):
+            return None
+    elif not path or path.lower() in ("/login", "/share", "/sharer", "/help"):
+        return None
+    return value
+
+def candidate_link(profile: dict, platform: str, item: dict) -> str | None:
+    """Prefer explicit profile data; otherwise accept one unambiguous social URL in candidate text."""
+    for key in _SOCIAL_KEYS[platform]:
+        raw = profile.get(key)
+        value = validated_profile_link(raw, platform)
+        if not value and platform == "twitter" and key == "twitter_handle" and re.fullmatch(r"@?[A-Za-z0-9_]{1,15}", str(raw or "")):
+            value = "https://x.com/" + str(raw).lstrip("@")
+        if value:
+            break
+    else:
+        value = None
+    if not value and platform != "website":
+        candidates = set()
+        for key in ("summary", "extra_facts"):
+            for raw in re.findall(r'(?i)(?:https?://|www\.|(?:linkedin\.com|github\.com|facebook\.com|fb\.com|twitter\.com|x\.com|instagram\.com)/)[^\s<>"|,;]+', str(profile.get(key) or "")):
+                valid = validated_profile_link(raw.rstrip(").]}"), platform)
+                if valid:
+                    candidates.add(valid)
+        if len(candidates) == 1:
+            value = candidates.pop()
+    if value and platform == "twitter" and (str(item.get("placeholder") or "").strip() == "@" or "handle" in norm(item.get("label") or "")):
+        handle = urlparse(value).path.strip("/")
+        return handle if re.fullmatch(r"[A-Za-z0-9_]{1,15}", handle) else None
+    return value
+
+
 def domain_of(url: str) -> str:
     try:
         h = urlparse(url).netloc.lower()
@@ -438,6 +534,7 @@ class ExternalApplier:
             "For any question/free-text/dropdown that is not a plain profile key use {\"ask\": \"<the question text exactly>\"} - a separate "
             "answerer will answer it from the profile (for dropdowns it picks one of the field's options). Use {\"text\": \"...\"} only for "
             "non-personal text and {\"option\": \"<exact option text>\"} for a dropdown when the choice is obvious.\n"
+            "- Social links (LinkedIn, GitHub, Facebook, X/Twitter, Instagram, website/portfolio): never insert a summary, biography or invented link. Use only a candidate-provided URL; skip missing optional links.\n"
             "- Resume/CV file input: do \"upload_resume\" (no value). Cover letter upload: skip unless required.\n"
             "- Required consent / privacy / terms checkbox: check it (do \"check\"). Leave marketing/newsletter opt-ins unchecked.\n"
             "- When all fields on the page are filled, the LAST action must be the click on Submit / Next / Continue / Apply.\n"
@@ -613,11 +710,31 @@ class ExternalApplier:
                 el.send_keys(path)
                 time.sleep(1.5)
             elif kind in ("type", "select"):
-                val = self._value(act.get("value"), item, label)
+                # Inspect live control attributes too, including replayed or stale AI plans.
+                field = dict(item)
+                if kind == "type":
+                    field["tag"] = el.tag_name.lower()
+                    for attr in ("type", "name", "id", "placeholder", "aria-label"):
+                        live = el.get_attribute(attr)
+                        if live:
+                            if attr == "aria-label":
+                                field["label"] = " ".join(filter(None, [field.get("label"), live]))
+                            else:
+                                field[attr] = live
+                platform = link_field(field, label) if kind == "type" else None
+                val = candidate_link(self.p, platform, field) if platform else self._value(act.get("value"), item, label)
+                if platform and val is None:
+                    if field.get("required") or el.get_attribute("required") or el.get_attribute("aria-required") == "true":
+                        return False, f"required {platform} link missing from candidate profile; needs manual input", None
+                    logger.info("    - skip '%s' (no verified candidate link)", label[:50])
+                    return True, "", None
+                if platform:
+                    # Replays re-read candidate data, never cache a personal URL or a bad AI value.
+                    store["value"] = {"profile": platform + "_url"}
                 if val is None:
                     logger.info("    - skip '%s' (no value in profile)", label[:50])
                     return True, "", None
-                if (act.get("value") or {}).get("secret") is not None:
+                if not platform and (act.get("value") or {}).get("secret") is not None:
                     store["value"] = {"secret": "password"}
                     self.db.set_account(domain_of(self.d.current_url), self.p.get("email", ""))
                 if kind == "select":
@@ -633,7 +750,7 @@ class ExternalApplier:
                     else:
                         human_click(self.d, el)
                         human_type(el, val)
-                shown = "***" if (act.get("value") or {}).get("secret") is not None else val[:40]
+                shown = "[candidate link]" if platform else ("***" if (act.get("value") or {}).get("secret") is not None else val[:40])
                 logger.info("    %s '%s' = %s", kind, label[:40], shown)
             return True, "", store
         except StaleElementReferenceException:
