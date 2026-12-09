@@ -112,49 +112,10 @@ def test_status_report(env):
     assert env.client.get("/api/naukri").json()["status"]["session"] == "needs_login"
 
 
-def test_web_run_unavailable(env, monkeypatch):
-    import naukri_runner
-    monkeypatch.setattr(naukri_runner, "available", lambda: False)
-    assert env.client.get("/api/naukri/run").json()["available"] is False
-    assert env.client.post("/api/naukri/run", json={"dry_run": True}).status_code == 503
-
-
-def test_web_run_requires_credentials(env, monkeypatch):
-    import naukri_runner
-    monkeypatch.setattr(naukri_runner, "available", lambda: True)
-    with naukri_runner._LOCK:
-        naukri_runner._RUNS.clear()
-    assert env.client.post("/api/naukri/run", json={"dry_run": True}).status_code == 400
-    assert env.client.post("/api/naukri/run/stop").json()["running"] is False
-
-
-def test_web_run_requests_password_without_session(env, monkeypatch, tmp_path):
-    import naukri_runner
-    monkeypatch.setattr(naukri_runner, "available", lambda: True)
-    monkeypatch.setattr(naukri_runner, "web_data_dir", lambda uid, username: str(tmp_path))
-    with naukri_runner._LOCK:
-        naukri_runner._RUNS.clear()
-    env.client.put("/api/naukri", json={"username": "me@example.com", "keywords": ["AI Engineer"]})
-    response = env.client.post("/api/naukri/run", json={"dry_run": True})
-    assert response.status_code == 428
-    assert not db.get_secrets(UID).get("naukri_password")
-
-
 def test_web_session_isolation():
     from naukri_bot.settings import web_data_dir
     assert web_data_dir("a", "a@example.com") != web_data_dir("b", "a@example.com")
     assert web_data_dir("a", "a@example.com") != web_data_dir("a", "b@example.com")
-
-
-def test_web_password_not_saved(env, monkeypatch):
-    import naukri_runner
-    seen = []
-    monkeypatch.setattr(naukri_runner, "start", lambda uid, dry, password: seen.append((uid, dry, password)) or {"running": True})
-    response = env.client.post("/api/naukri/run", json={"dry_run": True, "password": "one-time-password"})
-    assert response.status_code == 200
-    assert seen == [(UID, True, "one-time-password")]
-    assert "one-time-password" not in response.text
-    assert not db.get_secrets(UID).get("naukri_password")
 
 
 def test_web_error_classification():
@@ -163,17 +124,6 @@ def test_web_error_classification():
     assert classify(RuntimeError("Chrome instance exited")) == "browser_start"
     assert classify(RuntimeError("Cannot allocate memory")) == "memory"
     assert classify(RuntimeError("secret token example")) == "unexpected"
-
-
-def test_web_console_log_is_bounded_and_ordered():
-    import naukri_runner
-    rec = {}
-    for i in range(405):
-        naukri_runner._log(rec, "muted", f"Step {i}")
-    assert len(rec["logs"]) == 400
-    assert rec["logs"][0]["seq"] == 6
-    assert rec["logs"][-1]["seq"] == 405
-    assert rec["logs"][-1]["kind"] == "muted"
 
 
 def test_web_navigation_retries_once(monkeypatch):
@@ -216,11 +166,3 @@ def test_web_login_form_wait_does_not_enter_credentials(monkeypatch):
     assert wait_for_form(Driver(), timeout=0) == (None, None, "access_denied")
 
 
-def test_web_block_reason_visible_to_owner(monkeypatch):
-    import naukri_runner
-    monkeypatch.setattr(naukri_runner, "_RUNS", {"owner": {
-        "state": "Access blocked", "login_error": "access_denied", "running": False
-    }})
-    assert naukri_runner.status("owner")["login_error"] == "access_denied"
-    assert naukri_runner.status("other")["login_error"] == ""
-    assert not naukri_runner.status("owner")["prompt_password"]

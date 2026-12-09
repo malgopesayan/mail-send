@@ -1,0 +1,8 @@
+# JobMailer Agent: runs on your Windows PC (needs Google Chrome). The web service does NOT need these.
+requests>=2.31,<3.0
+selenium>=4.20
+undetected-chromedriver
+setuptools            # needed by undetected-chromedriver on newer Python
+beautifulsoup4
+lxml
+openai>=1.40,<2.0

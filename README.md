@@ -46,11 +46,28 @@ The button that starts a run also stops it. The item in progress finishes first.
 ### Look
 Light/dark switch, glass panels, animated logo. To use your own icon, add `static/logo.png` (or `.svg/.jpg/.webp`).
 
-## Naukri auto-apply (new)
-A second channel next to the LinkedIn mailer: `naukri_bot/` applies to Naukri jobs in real Chrome. Settings (login, keywords, headless, limits)
-are in **Settings -> Naukri auto-apply**; log in **once** and the session is remembered; optional **headless** mode; verification codes
-are read from your connected Gmail (optional read-only permission); it reuses your saved NVIDIA key. The LinkedIn pipeline is unchanged.
-It runs on a computer with Chrome, not on Render - see [`naukri_bot/README.md`](naukri_bot/README.md).
+## Naukri auto-apply (runs on your PC, controlled from the website)
+A second channel next to the LinkedIn mailer. **The web service never opens a browser**: Naukri tends to block server browsers and a free
+Render instance has too little memory for Chrome anyway. Instead:
+
+```
+Website (Start / Stop / Dry run / Settings)  ──HTTPS──►  Render FastAPI (run queue, progress, pairing)
+                                                              │ Firestore: run state, settings, results
+                                                              ▲
+                                      HTTPS poll every 5 s, authenticated with a pairing code
+                                                              │
+                              JobMailer Agent.exe (your Windows PC) ──► Google Chrome ──► Naukri login + applying
+```
+1. Website → **Naukri auto-apply** → **Connect a PC** gives a one-time connection code.
+2. Run **JobMailer Agent.exe** on a PC with Chrome (build it with `agent/build_exe.bat` or the **build-agent** GitHub workflow, or run `agent/run_agent.bat`) and paste the code.
+3. **Dry run** / **Start auto-apply** on the website: the agent opens Chrome on your PC, you log in to Naukri once in that window, and it applies one job at a time. **Stop** closes Chrome.
+
+Your Naukri password is never stored by the website or sent to the PC; the Gmail token never leaves the server (verification codes are looked up by
+the server and only the code is passed on). Full details, security notes and troubleshooting: [`agent/README.md`](agent/README.md).
+The bot itself is documented in [`naukri_bot/README.md`](naukri_bot/README.md). The LinkedIn pipeline is unchanged.
+
+Server notes: set `APP_BASE_URL` on Render (the connection code contains it); keep a single instance (the run state is cached in memory and written through to Firestore);
+`NAUKRI_WEB_RUN_ENABLED` and the Chromium install are gone. Firestore writes stay low on purpose: presence is written at most every 2 minutes and progress every 10 seconds.
 
 ## Tracking, safety and extras
 
@@ -147,10 +164,13 @@ uvicorn main:app --reload
 
 ## Files
 `main.py` routes · `pipeline.py` search/process/send · `scheduler.py` per-user cron · `llm.py` Groq/NVIDIA router · `ai.py` prompts+HarvestAPI ·
-`assistant.py` chat + approvals · `matching.py` relevance and safety rules · `gmail_service.py` per-user OAuth+send · `naukri_api.py` + `naukri_bot/` Naukri auto-apply · `db.py` Firestore · `storage.py` Supabase · `crypto.py` · `auth.py` · `static/index.html` + `app.js` + `theme.css` UI.
+`assistant.py` chat + approvals · `matching.py` relevance and safety rules · `gmail_service.py` per-user OAuth+send · `naukri_api.py` + `naukri_runner.py` + `naukri_agent_api.py` (run queue, PC pairing) + `naukri_bot/` (the bot) + `agent/` (the Windows agent) Naukri auto-apply · `db.py` Firestore · `storage.py` Supabase · `crypto.py` · `auth.py` · `static/index.html` + `app.js` + `theme.css` UI.
 "# mail-send" 
 
 
-### Naukri website runs
-Use the Naukri auto-apply tab: save your username, keywords and limits, then choose Dry run or Start auto-apply. Enter your password in the login popup only if needed. Website runs do not save passwords; the isolated browser session is reused while valid. Previously saved passwords are ignored by the website launcher. Website runs use standard headless Chromium, run independently of LinkedIn, and stop if login cannot be completed. The server accepts only one Naukri run at a time, with a 30-minute limit. The controls show run state, not raw browser logs. Application allowance is reserved per live run in Firestore (IST); interrupted runs conservatively consume reserved slots. Local CLI runs are not counted against that reservation. Use a single web worker/instance. Browser sessions and history on ephemeral storage can disappear after a restart or deploy. Do not run the local CLI concurrently with website runs.
-For an existing Render native Python service, change its runtime to Docker (Dockerfile at repo root), preserve existing environment variables, and deploy. For Blueprint-managed services sync render.yaml. Free memory may be insufficient for Chromium; upgrade only if needed. The web launcher does not bypass CAPTCHA and cannot open an interactive login window. Use only where permitted by Naukri's terms.
+### Naukri runs: deploying the web service
+The Render service no longer needs Chromium, so the Docker image is small and starts fast. For an existing Render native Python service, change its runtime to
+Docker (Dockerfile at the repo root), keep your environment variables (**`APP_BASE_URL` must be your public https address**: the PC connection code contains it) and deploy.
+For Blueprint-managed services sync `render.yaml`. Keep one instance/worker. The agent on your PC does the browsing; see [`agent/README.md`](agent/README.md).
+Applications allowed per day (IST) are counted from what the agent reports, so a run that is cut off keeps what it already applied.
+The agent never bypasses CAPTCHAs or security checks. Use only where permitted by Naukri's terms.

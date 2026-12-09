@@ -1,11 +1,13 @@
 """Settings API for the Naukri auto-applier (Settings -> Naukri).
 
-The web service only STORES the settings. The browser part (naukri_bot/) runs where Chrome is installed:
+The web service only STORES the settings and QUEUES runs (naukri_runner.py). The browser part (naukri_bot/) runs on
+your own PC through the JobMailer Agent (agent/), see naukri_agent_api.py. Optional CLI on a machine with the .env:
     python -m naukri_bot.run --uid <your uid>            # or --email you@gmail.com
-The Naukri password is stored encrypted with the other secrets and is never sent back to the browser."""
+A saved Naukri password (older versions) is encrypted with the other secrets, never sent back to the browser and
+never sent to the agent."""
 from fastapi import APIRouter, Depends, HTTPException
 import naukri_runner
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field
 
 import crypto
 import db
@@ -115,7 +117,6 @@ def save_naukri(body: NaukriIn, u: dict = Depends(current_user)):
 
 class NaukriRunIn(BaseModel):
     dry_run: bool = True
-    password: SecretStr | None = None
 
 
 @router.get("/api/naukri/run")
@@ -125,10 +126,8 @@ def naukri_run_status(u: dict = Depends(current_user)):
 
 @router.post("/api/naukri/run")
 def start_naukri_run(body: NaukriRunIn, u: dict = Depends(current_user)):
-    password = body.password.get_secret_value() if body.password is not None else None
-    if password is not None and (not password or len(password) > 200):
-        raise HTTPException(400, "Enter a valid Naukri password.")
-    return naukri_runner.start(u["uid"], body.dry_run, password)
+    """Queue a run. The JobMailer Agent on the person's PC picks it up and does the browsing."""
+    return naukri_runner.start(u["uid"], body.dry_run)
 
 
 @router.post("/api/naukri/run/stop")

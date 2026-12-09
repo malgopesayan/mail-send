@@ -1,304 +1,402 @@
-"""Single-instance, authenticated web launcher. No raw browser logs or secrets are exposed."""
-import os
+"""Run coordinator for Naukri auto-apply.
+
+The web service (Render) never opens a browser. It only keeps a small queue:
+
+    website  --Start/Stop-->  this module  <--poll / progress / finish--  JobMailer Agent on the person's PC
+                                  |
+                           Firestore: users/<uid>/private/naukri_run   (the run: state, logs, counts)
+                                      users/<uid>/private/naukri_agent (the paired PC: token hash, last seen)
+
+* One run per user at a time. A run goes  queued -> running (-> stopping) -> done.
+* The agent is the only thing that runs Chrome. It claims a queued run by polling, streams progress while it works
+  and reports the outcome. A queued run nobody claims within QUEUE_TTL seconds expires, so Start never "fires later,
+  by surprise" when a PC is switched on hours afterwards.
+* State is kept in memory (one server process, as render.yaml configures) and written through to Firestore, so a
+  restart or redeploy does not lose a running job. Progress is written at most every WRITE_EVERY seconds and agent
+  presence at most every PRESENCE_EVERY seconds, which keeps an agent that polls every few seconds far inside
+  Firestore's free quota.
+"""
+import base64
+import hashlib
+import hmac
 import json
-import shutil
-import signal
-import subprocess
-import sys
+import secrets
 import threading
+import time
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from pathlib import Path
 
 from fastapi import HTTPException
 
 import db
 from naukri_bot.bridge import merged_naukri
-from naukri_bot.settings import web_data_dir
 
 _LOCK = threading.RLock()
-_RUNS = {}
-_ROOT = Path(__file__).resolve().parent
-_TIMEOUT = 1800
-_STAGES = {
-    "Preparing": "Loading account and job settings.",
-    "Starting browser": "Launching Chromium on the server.",
-    "Checking login": "Checking the Naukri login session.",
-    "Searching": "Searching and processing matching jobs.",
-    "Finished": "Browser run finished.",
-}
-_ERRORS = {
-    "sandbox": "Chromium sandbox initialization failed. The host must support the browser sandbox.",
-    "memory": "The browser could not allocate memory. Check Render memory metrics.",
-    "driver_version": "Chromium and ChromeDriver versions do not match.",
-    "driver_missing": "Chromium or ChromeDriver could not be located.",
-    "browser_start": "Chromium exited during startup. Check Render memory and browser compatibility.",
-    "timeout": "A browser operation timed out.",
-    "dns": "The server could not resolve the website hostname.",
-    "connection_timeout": "The connection to the website timed out.",
-    "connection_refused": "The connection was refused or reset.",
-    "network": "A network or browser connection failed.",
-    "dependency": "A Python dependency could not be imported.",
-    "unexpected": "The worker encountered an unexpected error.",
-}
+_RUNS: dict[str, dict] = {}          # uid -> run record (write-through cache)
+_SAVED: dict[str, float] = {}        # uid -> when the run record was last written to Firestore
+_AGENTS: dict[str, dict] = {}        # uid -> paired-PC record (cache): token_hash, host, version, last_seen
+_PRESENCE_SAVED: dict[str, float] = {}
+
+ONLINE_WINDOW = 30           # seconds without a poll before the PC counts as offline
+QUEUE_TTL = 300              # a queued run nobody claimed expires after this many seconds
+HEARTBEAT_TTL = 120          # a running run with no progress for this long is declared lost
+WRITE_EVERY = 10             # seconds between Firestore writes of progress
+PRESENCE_EVERY = 120         # seconds between Firestore writes of "last seen"
+LOG_LIMIT = 400
+TOKEN_PREFIX = "jma1"
+
+KINDS = {"head", "success", "warn", "fail", "muted"}
+OUTCOMES = {"completed", "failed", "login_needed", "blocked", "stopped", "timeout"}
+ACTIVE = ("queued", "running", "stopping")
+IDLE_MESSAGE = "Ready. Save your Naukri settings, then press Start."
 
 
-_STEPS = {
-    "browser_ready": ("success", "Chromium started successfully."),
-    "home_open": ("head", "Opening Naukri homepage."),
-    "home_ready": ("success", "Naukri homepage loaded."),
-    "navigation_retry": ("warn", "Page did not become interactive within 75 seconds. Retrying navigation once."),
-    "navigation_timeout": ("fail", "Page did not become interactive after the retry. Check server connectivity to Naukri and memory usage."),
-    "session_check": ("muted", "Checking whether the browser is logged in."),
-    "session_restore": ("muted", "Attempting to restore the saved session."),
-    "session_expired": ("warn", "Saved session is no longer valid."),
-    "login_open": ("head", "Opening Naukri login page."),
-    "login_ready": ("success", "Naukri login page loaded."),
-    "login_fields": ("muted", "Locating login form fields."),
-    "login_form_wait": ("muted", "Waiting up to 45 seconds for the login form to render."),
-    "login_form_ready": ("success", "Visible username and password fields found on Naukri."),
-    "login_fields_missing": ("warn", "Could not find both login form fields."),
-    "login_submit": ("muted", "Submitting login form."),
-    "login_wait": ("muted", "Waiting for Naukri login response (up to 60 seconds)."),
-    "login_rejected": ("fail", "Naukri rejected the login or reported an account problem."),
-    "verification": ("warn", "Naukri requested verification."),
-    "verification_failed": ("warn", "Verification could not be completed; manual action may be required."),
-    "verification_done": ("success", "Verification step completed."),
-    "login_success": ("success", "Logged in to Naukri."),
-    "login_needed": ("warn", "Login could not be completed."),
-    "session_saved": ("success", "Browser login session saved."),
-    "search_page": ("head", "Opening a job search results page."),
-    "search_loaded": ("success", "Search results page loaded."),
-    "job_open": ("muted", "Opening and evaluating a matching job."),
-    "job_applied": ("success", "Application reported successful."),
-    "job_skipped": ("muted", "Job skipped by eligibility or search filters."),
-    "job_dry_run": ("success", "Dry run: matching job found; no application submitted."),
-    "job_failed": ("fail", "Job processing failed."),
-    "job_external": ("muted", "External application link recorded."),
-    "job_other": ("warn", "Job processing finished without a confirmed application."),
-    "limit": ("warn", "Application limit reached."),
-    "closing": ("muted", "Closing browser."),
-}
+# ------------------------------------------------------------------------------------------- helpers
+def _now() -> float:
+    return time.time()
 
-_LOGIN_ERRORS = {
-    "access_denied": "Naukri returned an access-denied or blocked page. Use Naukri directly or an authorized integration.",
-    "challenge": "Naukri requires a human security check. Complete verification directly on Naukri; the server will not bypass it.",
-    "unexpected_origin": "The browser was redirected away from the expected Naukri HTTPS origin. No credentials were entered.",
-    "browser_error": "Browser could not inspect the login page or received a network error page.",
-    "missing_both": "Neither visible login field was found after waiting 45 seconds. No credentials were entered.",
-    "missing_username": "The password field exists, but the username field was not found. No credentials were entered.",
-    "missing_password": "The username field exists, but the password field was not found. No credentials were entered.",
-    "rejected": "Naukri reported a credential or account problem after login submission.",
-    "verification_failed": "Naukri requires verification that the current login flow could not complete.",
-    "response_timeout": "The login form was submitted, but login could not be confirmed before the timeout.",
-}
 
-def _log(rec, kind, msg):
+def _clean(text, size: int) -> str:
+    return "".join(ch for ch in str(text or "") if ch.isprintable()).strip()[:size]
+
+
+def _today() -> str:
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+
+
+def _clock() -> str:
+    return datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%H:%M:%S")
+
+
+def _log(rec: dict, kind: str, msg: str) -> None:
     rec["log_seq"] = rec.get("log_seq", 0) + 1
-    rec.setdefault("logs", []).append({"seq": rec["log_seq"],
-        "t": datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%H:%M:%S"),
-        "kind": kind, "msg": msg})
-    rec["logs"] = rec["logs"][-400:]
+    rec.setdefault("logs", []).append({"seq": rec["log_seq"], "t": _clock(),
+                                       "kind": kind if kind in KINDS else "muted", "msg": _clean(msg, 300)})
+    rec["logs"] = rec["logs"][-LOG_LIMIT:]
 
 
-def _read_events(rec):
-    try:
-        for raw in rec["proc"].stdout:
-            if not raw.startswith(b"NAUKRI_EVENT ") or len(raw) > 4096:
-                continue
-            try:
-                event = json.loads(raw[len(b"NAUKRI_EVENT "):])
-                stage = event.get("stage")
-                with _LOCK:
-                    if stage in _STAGES:
-                        rec["stage"] = stage
-                        rec["events"].append(_STAGES[stage])
-                        _log(rec, "head", _STAGES[stage])
-                        if stage == "Searching":
-                            rec["processing"] = True
-                    if stage == "Step" and event.get("step") in _STEPS:
-                        kind, msg = _STEPS[event["step"]]
-                        _log(rec, kind, msg)
-                    if stage == "LoginDiagnostic" and event.get("reason") in _LOGIN_ERRORS:
-                        rec["login_error"] = event["reason"]
-                        _log(rec, "warn", _LOGIN_ERRORS[event["reason"]])
-                    if stage == "PageCount":
-                        count = max(0, min(10000, int(event.get("count", 0))))
-                        _log(rec, "muted", f"Found {count} job cards on this page.")
-                    if stage == "Error":
-                        code = event.get("error")
-                        if code in _ERRORS:
-                            _log(rec, "fail", _ERRORS[code])
-                    if stage == "Counts":
-                        rec["counts"] = {k: max(0, min(100000, int(event.get(k, 0))))
-                                         for k in ("applied", "skipped", "failed", "dry_run")}
-                    if stage == "Error" and event.get("error") in _ERRORS:
-                        if not rec.get("error") or rec["error"] in ("unexpected", "browser_start"):
-                            rec["error"] = event["error"]
-                    if stage == "Finished":
-                        rec["finished"] = True
-                    rec["events"] = rec["events"][-20:]
-            except (ValueError, TypeError, AttributeError):
-                continue
-    finally:
-        rec["proc"].stdout.close()
-
-
-
-def available():
-    return (os.getenv("NAUKRI_WEB_RUN_ENABLED", "").lower() == "true"
-            and os.name == "posix"
-            and bool(shutil.which(os.getenv("CHROME_BIN", "chromium")))
-            and bool(shutil.which(os.getenv("CHROMEDRIVER_PATH", "chromedriver"))))
-
-
-def status(uid):
+def _load(uid: str) -> dict | None:
     with _LOCK:
-        rec = _RUNS.get(uid, {})
-        enabled = available()
-        return {"available": enabled, "running": rec.get("running", False),
-                "prompt_password": rec.get("prompt_password", False),
-                "login_error": rec.get("login_error", ""),
-                "stage": rec.get("stage", ""), "events": rec.get("events", []), "counts": rec.get("counts", {}),
-                "run_id": rec.get("run_id", ""), "logs": list(rec.get("logs", [])),
-                "stopping": rec.get("stopping", False), "state": rec.get("state", "Idle" if enabled else "Unavailable"),
-                "message": rec.get("message", "Ready. Save your Naukri settings before starting."
-                                   if enabled else "Server browser unavailable. Deploy the Docker configuration to enable website runs.")}
+        if uid not in _RUNS:
+            data = db.get_private(uid, "naukri_run")
+            _RUNS[uid] = data if data.get("id") else {}      # {} = "no run yet", remembered so polling stays free
+            _SAVED[uid] = _now()
+        return _RUNS[uid] or None
 
 
-def _kill(proc, sig):
+def _save(uid: str, rec: dict, force: bool = False) -> None:
+    with _LOCK:
+        _RUNS[uid] = rec
+        if force or _now() - _SAVED.get(uid, 0) >= WRITE_EVERY:
+            try:
+                db.set_private(uid, "naukri_run", rec)
+                _SAVED[uid] = _now()
+            except Exception:  # noqa: BLE001  (the run matters more than the status copy)
+                pass
+
+
+# ----------------------------------------------------------------------------------- pairing / auth
+def _hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _b64(text: str) -> str:
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+def _unb64(text: str) -> str:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode()
+
+
+def _agent(uid: str, cache_empty: bool = True) -> dict:
+    """The paired-PC record of a user, read from Firestore once and then kept in memory."""
+    with _LOCK:
+        doc = _AGENTS.get(uid)
+        if doc is None:
+            doc = dict(db.get_private(uid, "naukri_agent"))
+            if doc.get("token_hash") or cache_empty:
+                _AGENTS[uid] = doc
+        return doc
+
+
+def _persist_agent(uid: str, doc: dict) -> None:
     try:
-        os.killpg(proc.pid, sig)
-    except ProcessLookupError:
+        db.set_private(uid, "naukri_agent", {k: v for k, v in doc.items() if not k.startswith("_")})
+        _PRESENCE_SAVED[uid] = _now()
+    except Exception:  # noqa: BLE001
         pass
 
 
-def _watch(uid, rec):
-    proc = rec["proc"]
-    timed_out = False
+def pair(uid: str, server_url: str) -> dict:
+    """Create (or replace) the one agent token of this user. The token is shown once; only its hash is kept."""
+    secret = secrets.token_urlsafe(32)
+    token = f"{TOKEN_PREFIX}.{_b64(uid)}.{secret}"
+    with _LOCK:
+        doc = {"token_hash": _hash(secret), "created_at": db.now_iso()}
+        _AGENTS[uid] = doc
+        _persist_agent(uid, doc)
+    code = "JM1." + _b64(json.dumps({"u": server_url.rstrip("/"), "t": token}, separators=(",", ":")))
+    return {"code": code}
+
+
+def revoke(uid: str) -> None:
+    with _LOCK:
+        _AGENTS[uid] = {}
+        _persist_agent(uid, {})
+        rec = _load(uid)
+        if rec and rec.get("phase") in ACTIVE:
+            _finish_locked(uid, rec, "failed", "The PC was disconnected from the website.")
+
+
+def authenticate(token: str) -> str | None:
+    """-> uid for a valid agent token, else None."""
     try:
-        code = proc.wait(timeout=_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill(proc, signal.SIGKILL)
-        code = proc.wait()
-    finally:
-        # Also clean up any browser subprocesses left behind.
-        _kill(proc, signal.SIGKILL)
-    rec["reader"].join(timeout=5)
+        prefix, b, secret = (token or "").strip().split(".")
+        if prefix != TOKEN_PREFIX or not secret:
+            return None
+        uid = _unb64(b)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not uid or len(uid) > 200:
+        return None
+    stored = _agent(uid, cache_empty=False).get("token_hash", "")
+    if not stored or not hmac.compare_digest(stored, _hash(secret)):
+        return None
+    return uid
+
+
+def _touch(uid: str, info: dict | None = None) -> None:
+    now = _now()
     with _LOCK:
-        # Release slots when no job processing began or a run completed.
-        # Unknown/interrupted submissions remain reserved.
-        if rec.get("reservation") and not rec["reader"].is_alive() and (not rec.get("processing") or rec.get("finished")):
-            day, used, limit = rec["reservation"]
-            actual = min(limit, rec.get("counts", {}).get("applied", 0))
-            try:
-                current = db.get_user(uid).get("naukri_web_budget") or {}
-                if current.get("day") == day and current.get("reserved") == used + limit:
-                    db.update_user(uid, {"naukri_web_budget": {"day": day, "reserved": used + actual}})
-            except Exception:
-                pass
-        if rec.get("stopping"):
-            state, msg = "Stopped", "Run stopped. Applications already submitted cannot be undone."
-        elif timed_out:
-            state, msg = "Timed out", "Run reached the 30-minute server limit."
-        elif code == 0:
-            state, msg = "Completed", "Run completed."
-            try:
-                summary = (db.get_user(uid).get("naukri_status") or {}).get("last_summary")
-                if summary:
-                    msg += " " + str(summary)[:300]
-            except Exception:
-                pass
-        elif code == 3:
-            reason = _LOGIN_ERRORS.get(rec.get("login_error"))
-            rec["prompt_password"] = not rec["had_password"] and not reason
-            state = {"access_denied": "Access blocked", "challenge": "Verification required"}.get(rec.get("login_error"), "Login needed")
-            msg = (reason or ("Your Naukri session needs login. Enter your password to continue."
-                   if rec["prompt_password"] else
-                   "Login could not be confirmed. Check the detailed console before retrying."))
-        elif code == 2:
-            state, msg = "Login needed", "Session expired during the run. Some applications may already have been submitted. Start again to log in."
+        doc = _agent(uid)
+        changed = False
+        for key in ("host", "version"):
+            val = _clean((info or {}).get(key), 80)
+            if val and val != doc.get(key):
+                doc[key] = val
+                changed = True
+        doc["last_seen"] = now
+        if doc.get("token_hash") and (changed or now - _PRESENCE_SAVED.get(uid, 0) >= PRESENCE_EVERY):
+            _persist_agent(uid, doc)
+
+
+def agent_view(uid: str) -> dict:
+    with _LOCK:
+        doc = _agent(uid)
+        paired = bool(doc.get("token_hash"))
+        last = float(doc.get("last_seen") or 0)
+        return {"paired": paired, "online": bool(paired and last and _now() - last <= ONLINE_WINDOW),
+                "host": doc.get("host", ""), "version": doc.get("version", ""),
+                "last_seen_seconds": int(_now() - last) if last else None}
+
+
+# --------------------------------------------------------------------------------------- lifecycle
+def _finish_locked(uid: str, rec: dict, outcome: str, message: str, *, login_error: str = "", summary: str = "",
+                   session: str = "", counts: dict | None = None) -> None:
+    if counts:
+        rec["counts"] = counts
+    state = {"completed": "Completed", "failed": "Failed", "stopped": "Stopped", "timeout": "Timed out",
+             "login_needed": "Login needed", "blocked": "Access blocked"}.get(outcome, "Failed")
+    if outcome == "blocked" and login_error == "challenge":
+        state = "Verification required"
+    if rec.get("stop_requested") and outcome in ("failed", "stopped"):
+        state, outcome = "Stopped", "stopped"
+        if rec.get("started_at"):
+            message = "Run stopped. Applications already submitted cannot be undone."
+    rec.update(phase="done", outcome=outcome, state=state, message=_clean(message, 400), finished_at=_now(),
+               login_error=login_error or rec.get("login_error", ""))
+    _log(rec, {"completed": "success", "stopped": "warn"}.get(outcome, "fail" if outcome == "failed" else "warn"),
+         f"{state}: {rec['message']}")
+    applied = int((rec.get("counts") or {}).get("applied", 0))
+    if applied and not rec.get("dry_run"):
+        try:
+            budget = db.get_user(uid).get("naukri_budget") or {}
+            day = rec.get("day") or _today()
+            used = int(budget.get("applied", 0)) if budget.get("day") == day else 0
+            db.update_user(uid, {"naukri_budget": {"day": day, "applied": used + applied}})
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        from naukri_bot import bridge
+        fields = {"last_run": datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d %H:%M")}
+        if summary:
+            fields["last_summary"] = summary
+        if session:
+            fields["session"] = session
+        fields["last_error"] = rec["message"] if outcome in ("failed", "login_needed", "blocked") else ""
+        bridge.report(db, uid, **fields)
+    except Exception:  # noqa: BLE001
+        pass
+    _save(uid, rec, force=True)
+
+
+def _expire(uid: str, rec: dict | None) -> None:
+    """Apply the time limits lazily, whoever looks first (the UI poll or the agent poll)."""
+    if not rec:
+        return
+    now = _now()
+    if rec.get("phase") == "queued" and now - rec.get("created_at", now) > QUEUE_TTL:
+        _finish_locked(uid, rec, "failed",
+                       "Your PC agent did not pick this up within 5 minutes. Check that JobMailer Agent is running, then press Start again.")
+        rec["state"] = "Expired"
+        _save(uid, rec, force=True)
+    elif rec.get("phase") in ("running", "stopping") and now - rec.get("heartbeat", now) > HEARTBEAT_TTL:
+        rec["lost"] = True
+        _finish_locked(uid, rec, "failed",
+                       "Lost contact with your PC agent. It may be switched off or offline. Applications already submitted cannot be undone.")
+
+
+def status(uid: str) -> dict:
+    with _LOCK:
+        rec = _load(uid) or {}
+        _expire(uid, rec)
+        agent = agent_view(uid)
+        phase = rec.get("phase", "")
+        running = phase in ACTIVE
+        online = agent["online"]
+        if running:
+            state = {"queued": "Waiting for PC", "stopping": "Stopping"}.get(phase, "Running")
         else:
-            state = "Failed"
-            reason = _ERRORS.get(rec.get("error"))
-            if code in (-9, 137):
-                reason = "Worker was killed. Check Render memory metrics for a possible out-of-memory event."
-            msg = f"{rec.get('stage', 'Preparing')}: {reason or 'Worker exited unexpectedly.'} (exit {code})"
-        _log(rec, "success" if state == "Completed" else ("fail" if state == "Failed" else "warn"), f"{state}: {msg}")
-        rec.update(running=False, stopping=False, state=state, message=msg)
-        rec.pop("proc", None)
+            state = rec.get("state") or ("Idle" if online else ("Offline" if agent["paired"] else "Not connected"))
+        if rec and (running or rec.get("message")):
+            message = rec.get("message", "")
+        elif not agent["paired"]:
+            message = "Connect your PC first (see “Your PC agent” above)."
+        elif not online:
+            message = "Your PC agent is offline. Start JobMailer Agent on your PC, then come back."
+        else:
+            message = IDLE_MESSAGE
+        return {"available": online, "running": running, "stopping": phase == "stopping", "queued": phase == "queued",
+                "state": state, "message": message, "stage": rec.get("stage", ""), "counts": rec.get("counts", {}),
+                "run_id": rec.get("id", ""), "logs": list(rec.get("logs", [])), "login_error": rec.get("login_error", ""),
+                "prompt_password": False, "events": [], "agent": agent}
 
 
-def start(uid, dry_run, password=None):
+def start(uid: str, dry_run: bool) -> dict:
     with _LOCK:
-        if not available():
-            raise HTTPException(503, "Server browser unavailable. Deploy the Docker configuration first.")
-        if any(r.get("running") for r in _RUNS.values()):
-            raise HTTPException(409, "A Naukri browser run is already active. Try after it finishes.")
-        user, sec = db.get_user(uid), db.get_secrets(uid)
+        rec = _load(uid)
+        _expire(uid, rec)
+        agent = agent_view(uid)
+        if not agent["paired"]:
+            raise HTTPException(409, "Connect your PC first (see “Your PC agent” above).")
+        if not agent["online"]:
+            raise HTTPException(503, "Your PC agent is offline. Start JobMailer Agent on your PC and try again.")
+        if rec and rec.get("phase") in ACTIVE:
+            raise HTTPException(409, "A Naukri run is already active.")
+        user = db.get_user(uid)
         cfg = merged_naukri(user)
-        username = sec.get("naukri_username", "")
-        if not username:
-            raise HTTPException(400, "Save your Naukri username first.")
-        root = Path(web_data_dir(uid, username))
         if not cfg["keywords"]:
             raise HTTPException(400, "Save at least one job keyword first.")
-        if not password and not (root / "session.json").is_file():
-            raise HTTPException(428, "Naukri login required. Enter your password for this run.")
-        dry_run = dry_run or bool(cfg["dry_run"])
-        # Reserve a conservative application allowance in Firestore before launching.
-        # This survives ephemeral disk loss; an interrupted run consumes its reserved slots.
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-        day = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
-        prev = user.get("naukri_web_budget") or {}
-        used = int(prev.get("reserved", 0)) if prev.get("day") == day else 0
+        dry_run = bool(dry_run or cfg["dry_run"])
+        day = _today()
+        budget = user.get("naukri_budget") or {}
+        used = int(budget.get("applied", 0)) if budget.get("day") == day else 0
         limit = min(int(cfg["max_per_run"]), int(cfg["max_per_day"]) - used)
         if not dry_run and limit <= 0:
-            raise HTTPException(400, "Today's website application allowance is exhausted.")
-        args = [sys.executable, "-m", "naukri_bot.run", "--uid", uid, "--web-run", "--headless"]
-        if dry_run:
-            args.append("--dry-run")
-        else:
-            args += ["--max", str(limit)]
-            db.update_user(uid, {"naukri_web_budget": {"day": day, "reserved": used + limit}})
-        env = dict(os.environ)
-        for key in ("NAUKRI_USERNAME", "NAUKRI_PASSWORD", "NAUKRI_IMAP_PASSWORD"):
-            env.pop(key, None)
-        proc = None
-        try:
-            proc = subprocess.Popen(args, cwd=_ROOT, env=env, stdin=subprocess.PIPE,
-                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
-            # Private pipe, never command-line arguments, environment variables or database.
-            with proc.stdin:
-                proc.stdin.write((json.dumps({"password": password or ""}) + "\n").encode("utf-8"))
-        except OSError:
-            if proc is not None:
-                _kill(proc, signal.SIGKILL)
-                proc.wait()
-            if not dry_run:
-                db.update_user(uid, {"naukri_web_budget": {"day": day, "reserved": used}})
-            raise HTTPException(503, "Could not start the browser worker.")
-        rec = {"proc": proc, "running": True, "stopping": False, "state": "Running",
-               "had_password": bool(password), "reservation": None if dry_run else (day, used, limit),
-               "stage": "Preparing", "events": [], "counts": {},
-               "run_id": uuid.uuid4().hex, "logs": [], "log_seq": 0,
-               "message": "Dry run started; no applications will be submitted." if dry_run else "Application run started."}
+            raise HTTPException(400, "Today's application allowance is used up. It resets at midnight (India time).")
+        rec = {"id": uuid.uuid4().hex, "phase": "queued", "state": "Waiting for PC", "dry_run": dry_run,
+               "limit": max(limit, 0), "day": day, "created_at": _now(), "heartbeat": _now(), "stop_requested": False,
+               "stage": "", "counts": {}, "logs": [], "log_seq": 0, "login_error": "",
+               "message": ("Dry run queued; no applications will be submitted. Waiting for your PC…" if dry_run
+                           else "Run queued. Waiting for your PC to pick it up…")}
         _log(rec, "head", "Dry run requested; no applications will be submitted." if dry_run else "Application run requested.")
-        _RUNS[uid] = rec
-        rec["reader"] = threading.Thread(target=_read_events, args=(rec,), daemon=True)
-        rec["reader"].start()
-        threading.Thread(target=_watch, args=(uid, rec), daemon=True).start()
+        _save(uid, rec, force=True)
         return status(uid)
 
 
-def stop(uid):
+def stop(uid: str) -> dict:
     with _LOCK:
-        rec = _RUNS.get(uid)
-        if rec and rec.get("running") and not rec.get("stopping"):
-            rec.update(stopping=True, state="Stopping", message="Stopping the browser run…")
+        rec = _load(uid)
+        if rec and rec.get("phase") == "queued":
+            rec["stop_requested"] = True
+            _log(rec, "warn", "Cancelled before it started.")
+            _finish_locked(uid, rec, "stopped", "Run cancelled before it started.")
+        elif rec and rec.get("phase") == "running":
+            rec.update(phase="stopping", stop_requested=True, message="Stopping Chrome on your PC…")
             _log(rec, "warn", "Stop requested.")
-            _kill(rec["proc"], signal.SIGKILL)
+            _save(uid, rec, force=True)
         return status(uid)
+
+
+# ----------------------------------------------------------------------------------- agent side
+def agent_poll(uid: str, info: dict, busy: bool) -> dict:
+    """Called every few seconds by the agent. Returns {"run": None} or the run to start, with its bot config."""
+    with _LOCK:
+        _touch(uid, info)
+        rec = _load(uid)
+        _expire(uid, rec)
+        if rec and rec.get("phase") in ("running", "stopping") and not busy:
+            # the agent restarted (or crashed) while it held this run: nothing is running any more
+            _finish_locked(uid, rec, "failed", "The PC agent restarted during the run. Applications already submitted cannot be undone.")
+        if not rec or rec.get("phase") != "queued":
+            return {"run": None}
+        from naukri_bot import bridge
+        try:
+            cfg = bridge.build_agent_cfg(uid, rec.get("limit", 0), rec.get("dry_run", False))
+        except Exception as exc:  # noqa: BLE001
+            _finish_locked(uid, rec, "failed", f"Could not prepare the run: {_clean(exc, 160)}")
+            return {"run": None}
+        user = db.get_user(uid)
+        resume = user.get("resume") or None
+        rec.update(phase="running", state="Running", started_at=_now(), heartbeat=_now(),
+                   message="Dry run started on your PC; no applications will be submitted." if rec["dry_run"]
+                   else "Application run started on your PC.")
+        _log(rec, "head", "Your PC picked up the run.")
+        _save(uid, rec, force=True)
+        return {"run": {"id": rec["id"], "dry_run": rec["dry_run"], "limit": rec["limit"], "config": cfg,
+                        "workspace": _hash(uid)[:12],
+                        "resume": ({"name": resume.get("name", "resume.pdf"), "stamp": f"{resume.get('updated_at', '')}|{resume.get('size', '')}"}
+                                   if resume and resume.get("path") else None)}}
+
+
+def _current(uid: str, run_id: str) -> dict:
+    rec = _load(uid)
+    if not rec or rec.get("id") != run_id:
+        raise HTTPException(409, "That run is no longer current.")
+    return rec
+
+
+def agent_progress(uid: str, run_id: str, logs: list, stage: str, counts: dict | None, login_error: str) -> dict:
+    with _LOCK:
+        _touch(uid)
+        rec = _current(uid, run_id)
+        if rec.get("phase") == "done" and not rec.get("lost"):
+            return {"stop": True}
+        rec["heartbeat"] = _now()
+        for item in logs[:100]:
+            _log(rec, item.get("kind", "muted"), item.get("msg", ""))
+        if stage:
+            rec["stage"] = _clean(stage, 40)
+        if counts:
+            rec["counts"] = {k: max(0, min(100000, int(counts.get(k, 0)))) for k in ("applied", "skipped", "failed", "dry_run")}
+        if login_error:
+            rec["login_error"] = _clean(login_error, 40)
+        _save(uid, rec)
+        return {"stop": bool(rec.get("stop_requested"))}
+
+
+def agent_finish(uid: str, run_id: str, outcome: str, message: str, counts: dict | None, login_error: str,
+                 summary: str, session: str) -> dict:
+    with _LOCK:
+        _touch(uid)
+        rec = _current(uid, run_id)
+        if rec.get("phase") == "done" and not rec.get("lost"):
+            return {"ok": True}
+        rec.pop("lost", None)
+        if outcome not in OUTCOMES:
+            outcome = "failed"
+        clean_counts = None
+        if counts:
+            clean_counts = {k: max(0, min(100000, int(counts.get(k, 0)))) for k in ("applied", "skipped", "failed", "dry_run")}
+        _finish_locked(uid, rec, outcome, message or {"completed": "Run completed."}.get(outcome, "Run ended."),
+                       login_error=_clean(login_error, 40), summary=_clean(summary, 300),
+                       session=session if session in ("saved", "needs_login") else "", counts=clean_counts)
+        return {"ok": True}
+
+
+def active_run_id(uid: str) -> str:
+    """Id of the run this user's agent is working on right now ('' if none). Gates the mailbox lookups."""
+    with _LOCK:
+        rec = _load(uid)
+        return rec["id"] if rec and rec.get("phase") in ("running", "stopping") else ""

@@ -6,8 +6,10 @@ Everything the person already saved in mail-send is reused, nothing is typed twi
   * name, e-mail, phone, resume <- Settings -> Your profile / resume
   * Naukri login + search options <- Settings -> Naukri (password stored encrypted like the other secrets)
 
-This runs where Chrome is installed (your PC / a VPS), with the same .env as the web app (Firebase + ENCRYPTION_KEY).
-The Render web service only stores the settings; it cannot run a browser on the free plan."""
+Two ways to run the bot, both on a computer with Chrome (never on the Render web service):
+  * the JobMailer Agent (agent/): the normal way. It polls the web app, so Start / Stop / Dry run work from the website,
+    and it gets its config from `build_agent_cfg` over HTTPS. No Firebase credentials on your PC.
+  * the CLI (`python -m naukri_bot.run --uid ...`) with the same .env as the web app, using `build_cfg`."""
 import os
 import re
 import time
@@ -61,17 +63,8 @@ def find_uid(db, who: str) -> str:
     return docs[0].id
 
 
-def build_cfg(uid: str, db=None, storage=None, gm=None, mail_config=None) -> dict:
-    """The bot's cfg dict for one mail-send user. The imports are injectable so tests need no network."""
-    if db is None:
-        import db  # noqa: F811
-    if storage is None:
-        import storage  # noqa: F811
-    if gm is None:
-        import gmail_service as gm  # noqa: F811
-    if mail_config is None:
-        import config as mail_config  # noqa: F811
-    user, sec = db.get_user(uid), db.get_secrets(uid)
+def _base_cfg(uid: str, user: dict, sec: dict, mail_config) -> dict:
+    """Everything that does NOT depend on where the bot runs: profile, AI, search and run limits."""
     n = merged_naukri(user)
     cand = user.get("candidate") or {}
     cfg = settings.load(path="", profile=uid)
@@ -93,21 +86,69 @@ def build_cfg(uid: str, db=None, storage=None, gm=None, mail_config=None) -> dic
         s["skip_title_words"] = n["skip_title_words"]
     r["headless"], r["dry_run"] = bool(n["headless"]), bool(n["dry_run"])
     r["max_applies_per_run"], r["max_applies_per_day"] = int(n["max_per_run"]), int(n["max_per_day"])
-    acc = cfg["account"]
-    acc["username"] = sec.get("naukri_username", "")
-    acc["password"] = sec.get("naukri_password", "")
-    acc["manual_login"] = not (acc["username"] and acc["password"])
-    # mailbox for verification codes
-    m = cfg["mail"]
-    m["enabled"] = bool(n["use_mail_otp"])
+    return cfg
+
+
+def mail_settings(user: dict, sec: dict, gm) -> dict:
+    """The `mail` section of the bot config (verification codes): connected Gmail with read access, or IMAP."""
+    n = merged_naukri(user)
+    m = {"enabled": bool(n["use_mail_otp"])}
     if sec.get("gmail_refresh_token") and sec.get("gmail_can_read"):
         client = gm.client_for(sec) or {}
         m.update(gmail_refresh_token=sec["gmail_refresh_token"], gmail_client_id=client.get("client_id", ""),
                  gmail_client_secret=client.get("client_secret", ""))
     if sec.get("naukri_imap_password") and n["imap_user"]:
         m.update(imap_host=n["imap_host"], imap_user=n["imap_user"], imap_password=sec["naukri_imap_password"])
+    return m
+
+
+def build_cfg(uid: str, db=None, storage=None, gm=None, mail_config=None) -> dict:
+    """The bot's cfg dict for one mail-send user, for a bot that runs next to the server's Firebase credentials
+    (the CLI on your own machine). The imports are injectable so tests need no network."""
+    if db is None:
+        import db  # noqa: F811
+    if storage is None:
+        import storage  # noqa: F811
+    if gm is None:
+        import gmail_service as gm  # noqa: F811
+    if mail_config is None:
+        import config as mail_config  # noqa: F811
+    user, sec = db.get_user(uid), db.get_secrets(uid)
+    cfg = _base_cfg(uid, user, sec, mail_config)
+    acc = cfg["account"]
+    acc["username"] = sec.get("naukri_username", "")
+    acc["password"] = sec.get("naukri_password", "")
+    acc["manual_login"] = not (acc["username"] and acc["password"])
+    cfg["mail"].update(mail_settings(user, sec, gm))
     settings.apply_env(cfg)
     _fetch_resume(cfg, user, storage, mail_config)
+    return cfg
+
+
+def build_agent_cfg(uid: str, run_limit: int, dry_run: bool, db=None, gm=None, mail_config=None) -> dict:
+    """The bot config sent to the user's PC agent. Nothing here is a Naukri password, a Gmail token or an IMAP
+    password: the person logs in to Naukri once in the Chrome window on their PC, and verification codes are
+    fetched through the server (provider "remote"), so those secrets never leave it. `root` is left out on
+    purpose: the agent chooses its own folder."""
+    if db is None:
+        import db  # noqa: F811
+    if gm is None:
+        import gmail_service as gm  # noqa: F811
+    if mail_config is None:
+        import config as mail_config  # noqa: F811
+    user, sec = db.get_user(uid), db.get_secrets(uid)
+    cfg = _base_cfg(uid, user, sec, mail_config)
+    cfg.pop("root", None)
+    cfg.pop("profile_name", None)
+    cfg["account"].update(username="", password="", manual_login=True)
+    mail = mail_settings(user, sec, gm)
+    can_read = bool(mail.get("gmail_refresh_token") or (mail.get("imap_user") and mail.get("imap_password")))
+    cfg["mail"] = {"enabled": bool(mail["enabled"] and can_read), "provider": "remote"}
+    cfg["run"]["dry_run"] = bool(dry_run)
+    cfg["run"]["max_applies_per_run"] = max(0, int(run_limit))
+    cfg["run"].update(profile_dir="", run_non_stop=False, standard_browser=False)
+    cfg["run"]["use_undetected_chromedriver"] = True
+    cfg["profile"]["resume_path"] = ""
     return cfg
 
 

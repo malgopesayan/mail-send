@@ -225,31 +225,51 @@ class Mailbox:
     def describe(self) -> str:
         return self._provider() if self.enabled else "off"
 
+    def _scan(self, pick, since: float, senders, used: set):
+        """One look at the mailbox. Returns (value, message uid) of the newest matching mail, or None.
+        Raises MailError when the mailbox cannot be read."""
+        senders = [s.lower() for s in (senders or []) if s]
+        msgs = self.source().recent(since - 5)
+        for msg in sorted(msgs, key=lambda x: -x.ts):
+            if msg.uid in used:
+                continue
+            if senders and not any(s in msg.sender.lower() for s in senders):
+                continue
+            got = pick(msg)
+            if got:
+                return got, msg.uid
+        return None
+
+    def find(self, kind: str, since: float, senders=None, host_hint: str = "", used=()):
+        """Single, non-blocking lookup used by the web app on behalf of the PC agent.
+        kind = "code" | "link". Returns (value, uid) or None. Raises MailError."""
+        if kind == "code":
+            pick = lambda m: extract_code(m.subject + "\n" + m.text)  # noqa: E731
+        elif kind == "link":
+            pick = lambda m: extract_link(m.text, host_hint)  # noqa: E731
+        else:
+            raise MailError("unknown kind")
+        return self._scan(pick, since, senders, set(used))
+
     def _wait(self, pick, since: float, senders, timeout, what: str):
         if not self.enabled:
             return None
         timeout = float(timeout or self.m.get("wait_seconds", 120))
         poll = float(self.m.get("poll_seconds", 5))
-        senders = [s.lower() for s in (senders or []) if s]
         end = time.time() + timeout
         logger.info("  waiting up to %ds for the %s in your mailbox (%s)...", timeout, what, self.describe())
         while True:
             try:
-                msgs = self.source().recent(since - 5)
+                hit = self._scan(pick, since, senders, self.used)
             except MailError as exc:
                 self.error = str(exc)
                 logger.info("  mailbox: %s", exc)
                 return None
-            for msg in sorted(msgs, key=lambda x: -x.ts):
-                if msg.uid in self.used:
-                    continue
-                if senders and not any(s in msg.sender.lower() for s in senders):
-                    continue
-                got = pick(msg)
-                if got:
-                    self.used.add(msg.uid)
-                    logger.info("  found the %s in mail from %s", what, msg.sender[:50])
-                    return got
+            if hit:
+                got, uid = hit
+                self.used.add(uid)
+                logger.info("  found the %s in your mailbox", what)
+                return got
             if time.time() >= end:
                 logger.info("  no %s arrived within %ds", what, timeout)
                 return None

@@ -31,6 +31,11 @@ def env(monkeypatch):
     monkeypatch.setattr(pipeline, "GmailSender", FakeSender)
     monkeypatch.setattr(safety, "domain_accepts_mail", lambda d: d != "nomail.example")
     pipeline._STATES.clear()
+    import naukri_agent_api
+    import naukri_runner
+    for d in (naukri_runner._RUNS, naukri_runner._SAVED, naukri_runner._AGENTS, naukri_runner._PRESENCE_SAVED,
+              naukri_agent_api._MAILBOXES):
+        d.clear()
     db.ensure_user(UID, {"email": "me@example.com", "name": "Test User"})
     db.update_user(UID, {"gmail": {"connected": True, "email": "me@example.com"},
                          "keywords": ["Python Developer Hiring"],

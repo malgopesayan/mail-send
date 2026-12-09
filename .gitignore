@@ -6,3 +6,6 @@ __pycache__/
 naukri_bot/user_config.json
 user_config.json
 .naukri-bot/
+agent/build/
+agent/dist/
+*.exe

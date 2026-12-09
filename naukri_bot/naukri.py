@@ -225,6 +225,7 @@ class NaukriBot:
                             "or save your Naukri username + password so the bot can log in itself.")
         else:
             go(self.d, LOGIN_URL, self.cfg)
+            web_progress.emit("Step", step="login_manual")
             logger.info(">>> Please log in to Naukri in the Chrome window (one time only). Waiting up to %ss...",
                         self.run_cfg["login_wait_seconds"])
         end = time.time() + self.run_cfg["login_wait_seconds"]
@@ -378,6 +379,8 @@ class NaukriBot:
             self._back_to_list(list_handle, opened_tab)
         self.stats[status] += 1
         web_progress.emit("Step", step={"applied": "job_applied", "external": "job_external", "dry_run": "job_dry_run", "skipped": "job_skipped", "failed": "job_failed"}.get(status, "job_other"))
+        web_progress.emit("Job", title=job.title, company=job.company, status=status,
+                          note=note if status in ("failed", "skipped") else "")
         if status == "applied":
             self._log(self.applied_csv, job, "applied", note)
             logger.info("  APPLIED  ✓")

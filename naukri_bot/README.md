@@ -13,16 +13,20 @@ follows "Apply on company site" jobs and logs everything to CSV. The LinkedIn ma
 | **Per-user data** | Everything lives in `~/.naukri-bot/<uid or profile>/` (Chrome profile, session, CSVs, healing files, logs). Set `NAUKRI_BOT_HOME` to move it. |
 
 ## Where does it run?
-The web app (Render free plan) cannot run Chrome. Settings are saved in the web app (**Settings -> Naukri auto-apply**); the bot runs on
-a computer with Google Chrome (your PC, or a VPS) that has this project's `.env` (Firebase + `ENCRYPTION_KEY`).
+**Normally: through the JobMailer Agent** (folder `agent/`, see `agent/README.md`). The web app (Render) cannot run Chrome, and Naukri tends to
+block server browsers. The agent is a small program on your Windows PC: you press **Start / Dry run / Stop** on the website, the agent opens
+Chrome on your PC and runs this bot, and the progress appears in the website console. The agent needs no Firebase credentials: it gets the
+bot settings from the web app over HTTPS, and e-mailed verification codes are looked up by the web app (the Gmail token never leaves it).
+
+**Alternative: the command line**, on a computer with Google Chrome that has this project's `.env` (Firebase + `ENCRYPTION_KEY`):
 
 ```
 pip install -r naukri_bot/requirements.txt
-python -m naukri_bot.run --uid <your uid> --login        # ONCE: a Chrome window opens, log in to Naukri
-python -m naukri_bot.run --uid <your uid> --dry-run      # try: opens jobs, never presses Apply
-python -m naukri_bot.run --uid <your uid>                # real run (add --headless for no window)
+python -m naukri_bot.run --email you@gmail.com --login      # ONCE: a Chrome window opens, log in to Naukri
+python -m naukri_bot.run --email you@gmail.com --dry-run    # try: opens jobs, never presses Apply
+python -m naukri_bot.run --email you@gmail.com              # real run (add --headless for no window)
 ```
-Your uid is shown in the command box in Settings -> Naukri (or use `--email you@gmail.com`).
+(`--email` is the Google account you sign in to the web app with; `--uid <firebase uid>` works too.)
 
 ### Reading verification codes
 1. Connect Gmail in the web app (already needed for sending).

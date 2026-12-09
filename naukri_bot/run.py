@@ -10,7 +10,7 @@ import random
 import sys
 import time
 
-from naukri_bot import settings, web_progress
+from naukri_bot import settings
 from naukri_bot.ai import NvidiaClient
 from naukri_bot.util import logger, setup_logging
 
@@ -24,7 +24,6 @@ def parse(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--headless", dest="headless", action="store_true", default=None, help="no visible browser window")
     g.add_argument("--headed", dest="headless", action="store_false", help="show the browser window")
-    ap.add_argument("--web-run", action="store_true", help="server run using standard headless Selenium")
     ap.add_argument("--dry-run", action="store_true", help="open jobs, never press Apply")
     ap.add_argument("--login", "--login-only", dest="login", action="store_true",
                     help="open a VISIBLE Chrome so you can log in once (session is saved), then exit")
@@ -55,9 +54,6 @@ def load_cfg(a):
 
 def main(argv=None) -> int:
     a = parse(argv)
-    if a.web_run:
-        web_progress.enable()
-        web_progress.emit("Preparing")
     cfg, db, uid = load_cfg(a)
     if a.headless is not None:
         cfg["run"]["headless"] = a.headless
@@ -65,22 +61,6 @@ def main(argv=None) -> int:
         cfg["run"]["dry_run"] = True
     if a.max:
         cfg["run"]["max_applies_per_run"] = a.max
-    if a.web_run:
-        if not uid:
-            raise ValueError("Web runs require an authenticated user")
-        # Never use server-wide Naukri account credentials for another user.
-        sec = db.get_secrets(uid)
-        supplied = json.loads(sys.stdin.readline(4096))
-        username = sec.get("naukri_username", "")
-        cfg["root"] = settings.web_data_dir(uid, username)
-        cfg["account"].update(username=username, password=supplied.get("password", ""), manual_login=False)
-        del supplied
-        cfg["run"]["profile_dir"] = ""
-        cfg["mail"]["imap_password"] = sec.get("naukri_imap_password", "")
-        cfg["run"].update(headless=True, use_undetected_chromedriver=False, run_non_stop=False,
-                          skip_external_apply=True, stop_on_unanswered_question=True, standard_browser=True)
-        cfg["external"]["enabled"] = False
-        cfg["healing"]["enabled"] = False
     if a.login:
         cfg["run"]["headless"] = False        # a person has to be able to type
         cfg["run"]["login_wait_seconds"] = max(cfg["run"].get("login_wait_seconds", 300), 300)
@@ -148,9 +128,7 @@ def main(argv=None) -> int:
     try:
         logger.info("Browser: %s | saved login: %s | mailbox: %s", "headless" if cfg["run"]["headless"] else "visible window",
                     "yes" if session.has_saved_session(cfg) else "no", mailbox.describe())
-        web_progress.emit("Starting browser")
         driver = create_driver(cfg)
-        web_progress.emit("Step", step="browser_ready")
         if a.external_url:
             from types import SimpleNamespace
             from naukri_bot.answers import Answerer
@@ -167,24 +145,12 @@ def main(argv=None) -> int:
             logger.info("Logged in. The login is saved: later runs (also --headless) will not ask again.")
             _report(db, uid, session="saved", last_error="")
             return 0
-        if a.web_run:
-            web_progress.emit("Checking login")
-            try:
-                bot.ensure_login()
-            except NeedLogin:
-                _report(db, uid, session="needs_login", last_error="Naukri login required")
-                return 3  # No job processing yet; the launcher may release the reservation.
-            # Keep the cookie-based session, but discard the one-time password.
-            cfg["account"]["password"] = ""
-        web_progress.emit("Searching")
         while True:
             bot.run_once()
             logger.info("\n" + bot.summary())
             _report(db, uid, session="saved", last_run=time.strftime("%Y-%m-%d %H:%M"),
                     last_summary=bot.summary().splitlines()[0], last_error="")
             if not cfg["run"]["run_non_stop"] or bot.limit_left() <= 0:
-                web_progress.emit("Counts", **{k: bot.stats[k] for k in ("applied", "skipped", "failed", "dry_run")})
-                web_progress.emit("Finished")
                 break
             wait = random.uniform(*map(float, cfg["run"]["repeat_wait_minutes"])) * 60
             logger.info("Next round in %d min.", wait / 60)
@@ -196,8 +162,6 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         logger.info("Stopped by user.")
     finally:
-        if driver is not None:
-            web_progress.emit("Step", step="closing")
         close_driver(driver)
     return code
 
@@ -209,11 +173,4 @@ def _report(db, uid, **fields) -> None:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        if "--web-run" not in sys.argv:
-            raise
-        web_progress.enable()
-        web_progress.emit("Error", error=web_progress.classify(exc))
-        sys.exit(1)
+    sys.exit(main())

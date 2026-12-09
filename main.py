@@ -18,6 +18,7 @@ import features
 import gmail_service as gm
 import llm
 import matching
+import naukri_agent_api
 import naukri_api
 import notify
 import pipeline
@@ -34,6 +35,7 @@ app.include_router(scheduler.router)
 app.include_router(assistant.router)
 app.include_router(features.router)
 app.include_router(naukri_api.router)
+app.include_router(naukri_agent_api.router)
 STATIC = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 MAX_BYTES = config.MAX_UPLOAD_MB * 1024 * 1024
