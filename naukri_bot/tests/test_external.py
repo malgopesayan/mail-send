@@ -167,3 +167,25 @@ def test_naukri_button_to_company_site(site, tmp_path, monkeypatch):
     assert len(STATE["submissions"]) == n_before + 1
     rows = read_history(str(tmp_path / "all excels" / "applied.csv"))
     assert rows and rows[0]["job_id"] == "444444444444" and "company site" in rows[0]["note"]
+
+def test_social_fields_never_use_resume_summary_or_wrong_domain():
+    from naukri_bot.external import link_field, candidate_link, validated_profile_link
+
+    linkedin = {"tag": "input", "type": "text", "label": "LinkedIn"}
+    assert link_field(linkedin) == "linkedin"
+    assert candidate_link({"summary": "SUMMARY: Python and AI/ML developer"}, "linkedin", linkedin) is None
+    assert candidate_link({"linkedin_url": "https://example.com/in/person"}, "linkedin", linkedin) is None
+    assert candidate_link({"summary": "LinkedIn: https://www.linkedin.com/in/example-person"}, "linkedin", linkedin) == "https://www.linkedin.com/in/example-person"
+    assert candidate_link({"summary": "https://linkedin.com/in/one https://linkedin.com/in/two"}, "linkedin", linkedin) is None
+    assert validated_profile_link("https://linkedin.com.evil.example/in/person", "linkedin") is None
+    assert validated_profile_link("https://linkedin.com/company/example", "linkedin") is None
+
+    twitter = {"tag": "input", "label": "X (formerly Twitter)", "placeholder": "@"}
+    assert link_field(twitter) == "twitter"
+    assert candidate_link({"twitter_url": "https://x.com/example_user"}, "twitter", twitter) == "example_user"
+    assert candidate_link({"summary": "Experienced Python developer"}, "twitter", twitter) is None
+    assert link_field({"tag": "textarea", "label": "Professional summary"}) is None
+    assert link_field({"tag": "input", "type": "url", "label": "Portfolio"}) == "website"
+    assert candidate_link({"summary": "https://example.com"}, "website", {"tag": "input"}) is None
+    assert candidate_link({"portfolio_url": "https://example.com/me"}, "website", {"tag": "input"}) == "https://example.com/me"
+
