@@ -10,6 +10,7 @@ function nkFill(d){
   $('#nk-kw').value = (s.keywords || []).join('\n'); $('#nk-loc').value = (s.locations || []).join('\n');
   $('#nk-exp').value = s.experience; $('#nk-run').value = s.max_per_run; $('#nk-day').value = s.max_per_day;
   $('#nk-cctc').value = p.current_ctc_lpa || ''; $('#nk-ectc').value = p.expected_ctc_lpa || ''; $('#nk-notice').value = p.notice_period_days ?? 30;
+  $('#nk-phone').value = p.phone || ''; $('#nk-refresh-resume').checked = !!s.refresh_resume_daily; $('#nk-resave-prefs').checked = !!s.resave_preferences_twice_daily;
   $('#nk-headless').checked = !!s.headless; $('#nk-dry').checked = !!s.dry_run; $('#nk-otp').checked = s.use_mail_otp !== false;
   const m = d.mail;
   $('#nk-mail-state').innerHTML = m.gmail_can_read ? '<span class="ok">● Gmail can read verification codes</span>'
@@ -25,7 +26,8 @@ $('#nk-save').onclick = e => busy(e.currentTarget, async () => { try{
     keywords: nkLines('#nk-kw'), locations: nkLines('#nk-loc'),
     experience: +$('#nk-exp').value || 0, max_per_run: +$('#nk-run').value || 20, max_per_day: +$('#nk-day').value || 40,
     headless: $('#nk-headless').checked, dry_run: $('#nk-dry').checked, use_mail_otp: $('#nk-otp').checked,
-    profile: {current_ctc_lpa: +$('#nk-cctc').value || 0, expected_ctc_lpa: +$('#nk-ectc').value || 0,
+    refresh_resume_daily: $('#nk-refresh-resume').checked, resave_preferences_twice_daily: $('#nk-resave-prefs').checked,
+    profile: {phone: $('#nk-phone').value.trim(), current_ctc_lpa: +$('#nk-cctc').value || 0, expected_ctc_lpa: +$('#nk-ectc').value || 0,
               notice_period_days: +$('#nk-notice').value || 0, total_experience_years: +$('#nk-exp').value || 0}};
   nkFill(await api('/api/naukri', {method:'PUT', body})); toast('Naukri settings saved', 'good');
 }catch(x){ toast(x.message, 'bad'); } });

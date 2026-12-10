@@ -6,6 +6,7 @@ your own PC through the JobMailer Agent (agent/), see naukri_agent_api.py. Optio
 A saved Naukri password (older versions) is encrypted with the other secrets, never sent back to the browser and
 never sent to the agent."""
 from fastapi import APIRouter, Depends, HTTPException
+from naukri_bot.contact import phone_digits
 import naukri_runner
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,7 @@ router = APIRouter()
 
 
 class NaukriProfileIn(BaseModel):
+    phone: str | None = Field(None, max_length=40)
     total_experience_years: float | None = Field(None, ge=0, le=60)
     current_ctc_lpa: float | None = Field(None, ge=0, le=1000)
     expected_ctc_lpa: float | None = Field(None, ge=0, le=1000)
@@ -31,6 +33,8 @@ class NaukriProfileIn(BaseModel):
 
 
 class NaukriIn(BaseModel):
+    refresh_resume_daily: bool | None = None
+    resave_preferences_twice_daily: bool | None = None
     headless: bool | None = None
     dry_run: bool | None = None
     keywords: list[str] | None = None
@@ -58,6 +62,7 @@ def _clean_list(items, limit=20, size=80) -> list[str]:
 def _view(uid: str) -> dict:
     user, sec = db.get_user(uid), db.get_secrets(uid)
     n = merged_naukri(user)
+    n["profile"]["phone"] = n["profile"].get("phone") or (user.get("candidate") or {}).get("phone", "")
     return {
         "settings": n,
         "account": {"username": sec.get("naukri_username", ""), "password_saved": bool(sec.get("naukri_password")),
@@ -80,7 +85,7 @@ def save_naukri(body: NaukriIn, u: dict = Depends(current_user)):
     uid = u["uid"]
     user, cur = db.get_user(uid), None
     cur = dict(user.get("naukri") or {})
-    for key in ("headless", "dry_run", "experience", "job_age_days", "max_per_run", "max_per_day", "use_mail_otp",
+    for key in ("refresh_resume_daily", "resave_preferences_twice_daily", "headless", "dry_run", "experience", "job_age_days", "max_per_run", "max_per_day", "use_mail_otp",
                 "imap_host", "imap_user"):
         v = getattr(body, key)
         if v is not None:
@@ -94,6 +99,8 @@ def save_naukri(body: NaukriIn, u: dict = Depends(current_user)):
     if body.profile is not None:
         prof = dict(cur.get("profile") or {})
         for key, v in body.profile.model_dump(exclude_none=True).items():
+            if key == "phone" and v.strip() and not phone_digits(v):
+                raise HTTPException(400, "Enter a valid mobile number (7–15 digits, optional country code).")
             prof[key] = _clean_list(v, 40, 60) if key == "skills" else (v.strip() if isinstance(v, str) else v)
         cur["profile"] = prof
     if int(cur.get("max_per_run", 20)) > int(cur.get("max_per_day", 40)):

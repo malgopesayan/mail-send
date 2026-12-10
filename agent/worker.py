@@ -46,7 +46,8 @@ def run(cfg: dict) -> int:
     setup_logging(settings.path(cfg, "logs"))
     ai = NvidiaClient(cfg)
     mailbox = _mailbox(cfg)
-    if not cfg["search"]["keywords"]:
+    maintenance = cfg["run"].get("maintenance") or {}
+    if not maintenance and not cfg["search"]["keywords"]:
         logger.info("No search keywords set - add them on the website (Naukri auto-apply).")
         return 1
     driver, code = None, 0
@@ -72,6 +73,9 @@ def run(cfg: dict) -> int:
             web_progress.emit("Session", state="needs_login")
             return 3
         web_progress.emit("Session", state="saved")
+        if maintenance:
+            from naukri_bot import maintenance as profile_maintenance
+            return profile_maintenance.run(driver, cfg, maintenance)
         web_progress.emit("Searching")
         bot.run_once()
         summary = bot.summary()

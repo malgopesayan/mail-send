@@ -33,6 +33,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
 
 from naukri_bot.ai import AIError
+from naukri_bot.contact import is_phone_field, phone_value
 from naukri_bot.browser import human_click, human_type, page_text, scroll_into_view
 from naukri_bot.selfheal import trim_html
 from naukri_bot.util import logger
@@ -714,7 +715,7 @@ class ExternalApplier:
                 field = dict(item)
                 if kind == "type":
                     field["tag"] = el.tag_name.lower()
-                    for attr in ("type", "name", "id", "placeholder", "aria-label"):
+                    for attr in ("type", "name", "id", "placeholder", "aria-label", "maxlength"):
                         live = el.get_attribute(attr)
                         if live:
                             if attr == "aria-label":
@@ -722,7 +723,15 @@ class ExternalApplier:
                             else:
                                 field[attr] = live
                 platform = link_field(field, label) if kind == "type" else None
-                val = candidate_link(self.p, platform, field) if platform else self._value(act.get("value"), item, label)
+                phone = kind == "type" and not platform and is_phone_field(field)
+                val = (candidate_link(self.p, platform, field) if platform else
+                       phone_value(self.p.get("phone"), field) if phone else self._value(act.get("value"), item, label))
+                if phone and val is None:
+                    if field.get("required") or el.get_attribute("required") or el.get_attribute("aria-required") == "true":
+                        return False, "Required mobile number missing or incompatible; set it in Naukri settings", None
+                    return True, "", None
+                if phone:
+                    store["value"] = {"profile": "phone"}
                 if platform and val is None:
                     if field.get("required") or el.get_attribute("required") or el.get_attribute("aria-required") == "true":
                         return False, f"required {platform} link missing from candidate profile; needs manual input", None
@@ -734,7 +743,7 @@ class ExternalApplier:
                 if val is None:
                     logger.info("    - skip '%s' (no value in profile)", label[:50])
                     return True, "", None
-                if not platform and (act.get("value") or {}).get("secret") is not None:
+                if not platform and not phone and (act.get("value") or {}).get("secret") is not None:
                     store["value"] = {"secret": "password"}
                     self.db.set_account(domain_of(self.d.current_url), self.p.get("email", ""))
                 if kind == "select":
@@ -750,7 +759,7 @@ class ExternalApplier:
                     else:
                         human_click(self.d, el)
                         human_type(el, val)
-                shown = "[candidate link]" if platform else ("***" if (act.get("value") or {}).get("secret") is not None else val[:40])
+                shown = "[mobile number]" if phone else "[candidate link]" if platform else ("***" if (act.get("value") or {}).get("secret") is not None else val[:40])
                 logger.info("    %s '%s' = %s", kind, label[:40], shown)
             return True, "", store
         except StaleElementReferenceException:
@@ -796,6 +805,21 @@ class ExternalApplier:
         done, stored, submitish = 0, [], False
         for act in actions:
             url0, handles0 = self.d.current_url, set(self.d.window_handles)
+            # If the planner missed a mobile field, fill it before the submit/continue click.
+            target = self._find_item(act, items) or {}
+            if act.get("do") == "click" and SUBMITISH_RE.search(target.get("label") or target.get("text") or act.get("label") or ""):
+                for field in items:
+                    if not is_phone_field(field) or field.get("disabled"):
+                        continue
+                    el = self._element(field, {})
+                    if el is None or not el.is_displayed() or not el.is_enabled() or el.get_attribute("value"):
+                        continue
+                    fill = {"do": "type", "ref": field.get("ref"), "sel": field.get("sel"), "value": {"profile": "phone"}}
+                    ok, err, saved = self._do(fill, items)
+                    if not ok:
+                        return False, err, done, stored, submitish
+                    if saved:
+                        stored.append(saved)
             ok, err, store = self._do(act, items)
             if not ok:
                 return False, err, done, stored, submitish

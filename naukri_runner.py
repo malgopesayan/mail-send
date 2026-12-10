@@ -37,6 +37,7 @@ _RUNS: dict[str, dict] = {}          # uid -> run record (write-through cache)
 _SAVED: dict[str, float] = {}        # uid -> when the run record was last written to Firestore
 _AGENTS: dict[str, dict] = {}        # uid -> paired-PC record (cache): token_hash, host, version, last_seen
 _PRESENCE_SAVED: dict[str, float] = {}
+_MAINTENANCE_CHECK: dict[str, float] = {}
 
 ONLINE_WINDOW = 30           # seconds without a poll before the PC counts as offline
 QUEUE_TTL = 300              # a queued run nobody claimed expires after this many seconds
@@ -320,6 +321,39 @@ def stop(uid: str) -> dict:
 
 
 # ----------------------------------------------------------------------------------- agent side
+def _queue_maintenance(uid: str, info: dict) -> dict | None:
+    """Check opt-in settings infrequently; persist attempted slots before starting a browser."""
+    import re
+    from naukri_bot.maintenance_schedule import due_tasks
+    version = str(info.get("version") or "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or tuple(map(int, version.split("."))) < (1, 1, 0):
+        return None
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))
+    if now.hour < 9 or _now() < _MAINTENANCE_CHECK.get(uid, 0):
+        return None
+    _MAINTENANCE_CHECK[uid] = _now() + 60
+    try:
+        user = db.get_user(uid)
+        cfg = merged_naukri(user)
+        if not (cfg.get("refresh_resume_daily") or cfg.get("resave_preferences_twice_daily")) or cfg.get("dry_run"):
+            return None
+        state = db.get_private(uid, "naukri_maintenance") or {}
+        tasks = due_tasks(now, cfg, state, bool((user.get("resume") or {}).get("path")))
+        if not tasks:
+            return None
+        # Persist the attempt, not a claim of success. A crash or security check never causes a repeat.
+        db.set_private(uid, "naukri_maintenance", {**state, **tasks})
+    except Exception:
+        return None
+    rec = {"id": uuid.uuid4().hex, "phase": "queued", "state": "Waiting for PC", "dry_run": False,
+           "maintenance": tasks, "limit": 0, "day": _today(), "created_at": _now(), "heartbeat": _now(),
+           "stop_requested": False, "stage": "", "counts": {}, "logs": [], "log_seq": 0, "login_error": "",
+           "message": "Scheduled Naukri profile maintenance queued (no job applications)."}
+    _log(rec, "head", rec["message"])
+    _save(uid, rec, force=True)
+    return rec
+
+
 def agent_poll(uid: str, info: dict, busy: bool) -> dict:
     """Called every few seconds by the agent. Returns {"run": None} or the run to start, with its bot config."""
     with _LOCK:
@@ -329,7 +363,9 @@ def agent_poll(uid: str, info: dict, busy: bool) -> dict:
         if rec and rec.get("phase") in ("running", "stopping") and not busy:
             # the agent restarted (or crashed) while it held this run: nothing is running any more
             _finish_locked(uid, rec, "failed", "The PC agent restarted during the run. Applications already submitted cannot be undone.")
-        if not rec or rec.get("phase") != "queued":
+        if not busy and (not rec or rec.get("phase") not in ACTIVE):
+            rec = _queue_maintenance(uid, info) or rec
+        if busy or not rec or rec.get("phase") != "queued":
             return {"run": None}
         from naukri_bot import bridge
         try:
@@ -339,12 +375,16 @@ def agent_poll(uid: str, info: dict, busy: bool) -> dict:
             return {"run": None}
         user = db.get_user(uid)
         resume = user.get("resume") or None
+        tasks = rec.get("maintenance") or {}
+        if tasks:
+            cfg["run"]["maintenance"] = tasks
         rec.update(phase="running", state="Running", started_at=_now(), heartbeat=_now(),
-                   message="Dry run started on your PC; no applications will be submitted." if rec["dry_run"]
+                   message="Scheduled profile maintenance started on your PC." if tasks else "Dry run started on your PC; no applications will be submitted." if rec["dry_run"]
                    else "Application run started on your PC.")
         _log(rec, "head", "Your PC picked up the run.")
         _save(uid, rec, force=True)
         return {"run": {"id": rec["id"], "dry_run": rec["dry_run"], "limit": rec["limit"], "config": cfg,
+                        "maintenance": tasks,
                         "workspace": _hash(uid)[:12],
                         "resume": ({"name": resume.get("name", "resume.pdf"), "stamp": f"{resume.get('updated_at', '')}|{resume.get('size', '')}"}
                                    if resume and resume.get("path") else None)}}

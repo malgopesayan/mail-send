@@ -102,6 +102,12 @@ STEPS = {
     "job_external": ("muted", "External application link recorded."),
     "job_other": ("warn", "Job processing finished without a confirmed application."),
     "limit": ("warn", "Application limit reached."),
+    "maintenance_resume": ("head", "Refreshing résumé from the saved frontend file."),
+    "maintenance_resume_done": ("success", "Naukri confirmed résumé upload."),
+    "maintenance_resume_failed": ("warn", "Résumé upload not confirmed; check Naukri manually."),
+    "maintenance_preferences": ("head", "Opening existing job preferences without changing values."),
+    "maintenance_preferences_done": ("success", "Preference save dialog closed without a detected error."),
+    "maintenance_preferences_failed": ("warn", "Preference save not confirmed; check manually."),
     "closing": ("muted", "Closing Chrome."),
 }
 

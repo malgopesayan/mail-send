@@ -112,6 +112,7 @@ def serve(code: str | None) -> int:
     from agent import store
     from agent.client import NetworkError, Unauthorized
     from agent.runner import run_job
+    from agent import updater
     from naukri_bot.browser import chrome_major
 
     _echo(f"JobMailer Agent {__version__}  |  {platform.system()} {platform.release()}")
@@ -123,8 +124,13 @@ def serve(code: str | None) -> int:
     home = store.data_home()
     _echo(f"Waiting for work from the website. Press Start there; leave this window open (minimize it). Files: {home}")
     delay, was_offline = POLL_SECONDS, False
+    next_update = 0.0
     while True:
         try:
+            if time.monotonic() >= next_update:
+                next_update = time.monotonic() + updater.CHECK_SECONDS
+                if updater.check(_echo):
+                    return 0
             resp = client.poll(busy=False)
             if was_offline:
                 _echo("Connection to the website restored.")
@@ -132,7 +138,7 @@ def serve(code: str | None) -> int:
             delay = POLL_SECONDS
             run = resp.get("run")
             if run:
-                _echo(("Dry run" if run.get("dry_run") else f"Application run (up to {run.get('limit')} applications)")
+                _echo(("Scheduled profile maintenance" if run.get("maintenance") else "Dry run" if run.get("dry_run") else f"Application run (up to {run.get('limit')} applications)")
                       + " received. Opening Chrome...")
                 run_job(client, run, home, echo=_echo)
                 _echo("Waiting for work from the website.")

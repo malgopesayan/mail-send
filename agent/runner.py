@@ -129,7 +129,7 @@ def _outcome(code: int, rep: Reporter, stopped: bool, timed_out: bool) -> tuple[
             return "blocked", web_progress.LOGIN_ERRORS[rep.login_error]
         return "login_needed", ("Naukri login is needed. Start the run again and log in to Naukri in the Chrome window "
                                 "on your PC (only once).")
-    reason = web_progress.ERRORS.get(rep.error) or "The browser worker exited unexpectedly."
+    reason = web_progress.ERRORS.get(rep.error) or rep.summary or "The browser worker exited unexpectedly."
     return "failed", f"{reason} (exit {code})"
 
 

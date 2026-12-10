@@ -5,6 +5,7 @@ import re
 
 from naukri_bot.ai import AIError, NvidiaClient, extract_json
 from naukri_bot.util import logger
+from naukri_bot.contact import is_phone_field, phone_value
 
 
 def _norm(s: str) -> str:
@@ -152,6 +153,8 @@ class Answerer:
         """Text answer for free-text questions; for option questions returns the exact option text
         (or a list of them if multi). None = could not answer."""
         options = [o.strip() for o in (options or []) if o and o.strip()]
+        if not options and is_phone_field({'tag': 'input', 'label': question}):
+            return phone_value(self.p.get('phone'))
         if not multi:
             r = self.by_rules(question, options)
             if r is not None:

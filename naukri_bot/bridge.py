@@ -18,6 +18,8 @@ from naukri_bot import settings
 
 NAUKRI_DEFAULTS = {
     "headless": False,
+    "refresh_resume_daily": False,
+    "resave_preferences_twice_daily": False,
     "dry_run": False,
     "keywords": [],                 # empty -> the keywords of the LinkedIn side are NOT reused (different search style)
     "locations": ["India"],
@@ -34,7 +36,7 @@ NAUKRI_DEFAULTS = {
     "profile": {
         "total_experience_years": 0, "current_ctc_lpa": 0, "expected_ctc_lpa": 0, "notice_period_days": 30,
         "current_city": "", "current_company": "", "current_role": "", "education": "",
-        "skills": [], "willing_to_relocate": "Yes", "extra_facts": "",
+        "skills": [], "willing_to_relocate": "Yes", "extra_facts": "", "phone": "",
     },
 }
 
@@ -72,7 +74,8 @@ def _base_cfg(uid: str, user: dict, sec: dict, mail_config) -> dict:
     p = cfg["profile"]
     p.update(n["profile"])
     p.update({"first_name": name[0] if name else "", "last_name": name[1] if len(name) > 1 else "",
-              "email": cand.get("email") or user.get("email", ""), "phone": cand.get("phone", ""),
+              "email": cand.get("email") or user.get("email", ""), "phone": (p.get("phone") or cand.get("phone") or ""),
+              "linkedin_url": cand.get("linkedin", ""), "github_url": cand.get("github", ""),
               "preferred_locations": user["settings"].get("preferred_locations") or n["locations"],
               "summary": (user.get("profile_text") or "")[:1500]})
     cfg["ai"]["api_key"] = (sec.get("nvidia_key") or getattr(mail_config, "NVIDIA_API_KEY", "") or "").strip()
