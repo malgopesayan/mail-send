@@ -87,7 +87,12 @@ def _preferences(driver):
     save = WebDriverWait(driver, 15).until(_save_button)
     # Intentionally do not touch any field; do not force a disabled Save.
     save.click()
-    WebDriverWait(driver, 20).until(lambda d: _save_button(d) is None)
+    # A temporarily disabled Save is not proof of success; wait for the actual dialog to close.
+    WebDriverWait(driver, 25).until(lambda d: not d.execute_script(r"""
+      return [...document.querySelectorAll('[role=dialog],.lightbox,.modal,.drawer')].some(e=>
+        e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&
+        /career profile|job preferences|career preferences|desired career profile/i.test(e.innerText));
+    """))
     if re.search(r"could not save|failed to save|please enter|something went wrong", page_text(driver), re.I):
         raise RuntimeError("Naukri did not accept the preference save")
 

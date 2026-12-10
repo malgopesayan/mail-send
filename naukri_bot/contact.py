@@ -16,6 +16,8 @@ def is_phone_field(item):
     parts = [str(item.get(k) or "") for k in ("label", "name", "id", "placeholder", "sel")]
     desc = " ".join(re.sub(r"([a-z])([A-Z])", r"\1 \2", p) for p in parts).lower()
     desc = re.sub(r"[^a-z0-9]+", " ", desc)
+    # Also support names such as mobileno / phonenumber without camel-case separators.
+    desc = re.sub(r"\b(mobile|phone|telephone|contact)(number|no|num)\b", r"\1 \2", desc)
     if re.search(r"\b(country|dial|area|extension|ext|alternate|alternative|secondary|emergency|fax|otp|verification|whatsapp)\b", desc):
         return False
     return item.get("type") == "tel" or bool(re.search(r"\b(phone|mobile|telephone|contact number|contact no|cell phone)\b", desc))

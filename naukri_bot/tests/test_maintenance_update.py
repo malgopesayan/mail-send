@@ -6,6 +6,7 @@ from agent.updater import valid_manifest, version_tuple
 
 def test_phone_fields():
     assert is_phone_field({"tag": "input", "name": "mobileNo"})
+    assert is_phone_field({"tag": "input", "name": "mobileno"})
     assert is_phone_field({"tag": "input", "type": "tel"})
     assert not is_phone_field({"tag": "input", "type": "tel", "label": "Country code"})
     assert not is_phone_field({"tag": "input", "label": "Alternative phone"})

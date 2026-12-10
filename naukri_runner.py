@@ -341,6 +341,9 @@ def _queue_maintenance(uid: str, info: dict) -> dict | None:
         tasks = due_tasks(now, cfg, state, bool((user.get("resume") or {}).get("path")))
         if not tasks:
             return None
+        # Separate actions into independent runs so a failed upload does not consume a preference slot.
+        first = next(iter(tasks))
+        tasks = {first: tasks[first]}
         # Persist the attempt, not a claim of success. A crash or security check never causes a repeat.
         db.set_private(uid, "naukri_maintenance", {**state, **tasks})
     except Exception:

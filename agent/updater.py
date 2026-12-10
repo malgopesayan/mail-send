@@ -38,11 +38,14 @@ def _psquote(value):
 def _launch_replacer(target, staged, version):
     # A separate, ordinary Windows PowerShell process waits until the EXE unlocks.
     # Use literal paths and a fixed command, never data as shell code.
+    failed = os.path.join(store.data_home(), "failed-update-version.txt")
+    os.makedirs(os.path.dirname(failed), exist_ok=True)
     script = (
         "$ErrorActionPreference='Stop'\n"
         "$target=" + _psquote(target) + "\n"
         "$staged=" + _psquote(staged) + "\n"
         "$version=" + _psquote(version) + "\n"
+        "$failed=" + _psquote(failed) + "\n"
         "$backup=$target+'.previous'\n"
         "$env:PYINSTALLER_RESET_ENVIRONMENT='1'\n"
         "$replaced=$false\n"
@@ -58,6 +61,7 @@ def _launch_replacer(target, staged, version):
         "  $app=Start-Process -FilePath $target -PassThru\n"
         "  if($app.WaitForExit(15000) -and $app.ExitCode -ne 0){throw 'Updated agent failed to start'}\n"
         "} catch {\n"
+        "  try{[IO.File]::WriteAllText($failed,$version)}catch{}\n"
         "  if($replaced -and (Test-Path -LiteralPath $backup)){try{[IO.File]::Replace($backup,$target,$null,$true)}catch{exit 1}}\n"
         "  try {Start-Process -FilePath $target} catch {}\n"
         "} finally {Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue}\n"
@@ -84,6 +88,13 @@ def check(echo=print):
             return False
         if version_tuple(data["version"]) <= (version_tuple(__version__) or (0, 0, 0)):
             return False
+        failed = os.path.join(store.data_home(), "failed-update-version.txt")
+        try:
+            with open(failed, encoding="utf-8") as marker:
+                if marker.read().strip() == data["version"]:
+                    return False  # wait for a newer build instead of a restart loop
+        except OSError:
+            pass
         target = os.path.abspath(sys.executable)
         echo("Agent update " + data["version"] + " available. Downloading and verifying...")
         fd, staged = tempfile.mkstemp(prefix=".jobmailer-update-", suffix=".exe", dir=os.path.dirname(target))
