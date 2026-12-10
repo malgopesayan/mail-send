@@ -73,7 +73,7 @@ a{color:var(--a1)}
 
 /* inputs */
 label.f{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
-input[type=text],input[type=password],input[type=number],input[type=time],input[type=email],input[type=search],select,textarea{
+input[type=text],input[type=password],input[type=number],input[type=time],input[type=email],input[type=tel],input[type=search],select,textarea{
   width:100%;background:var(--field);border:1px solid var(--edge2);border-radius:11px;padding:10px 12px;outline:none;transition:border-color .2s,box-shadow .2s}
 input:focus,select:focus,textarea:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(124,124,255,.2)}
 select option{background:var(--solid)}
@@ -84,6 +84,26 @@ textarea{resize:vertical;min-height:90px;line-height:1.55}
 .hint{font-size:12px;color:var(--muted);margin-top:5px}
 .check{display:flex;align-items:center;gap:9px;cursor:pointer}
 .check input{width:17px;height:17px;accent-color:var(--a1)}
+/* Naukri profile settings: consistent controls in both themes. */
+.nk-contact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:14px;margin-top:16px;padding:14px;border:1px solid var(--edge2);border-radius:14px;background:var(--glass2)}
+.nk-contact-copy{min-width:0}
+.nk-contact-copy strong,.nk-maint-copy strong{display:block;font-size:13px;font-weight:700}
+.nk-contact-copy .hint,.nk-maint-copy .hint{display:block;line-height:1.5;margin-top:4px}
+.nk-maint{margin:18px 0 16px;padding:16px;border:1px solid var(--edge2);border-radius:15px;background:var(--glass2)}
+.nk-maint-header{display:flex;align-items:flex-start;gap:11px;margin-bottom:14px}
+.nk-maint-icon{width:34px;height:34px;flex:none;display:grid;place-items:center;border:1px solid var(--edge2);border-radius:10px;color:var(--a2);background:var(--field)}
+.nk-maint-icon svg{width:17px;height:17px}
+.nk-maint-header h3{font-size:15px;margin:0 0 3px}
+.nk-maint-header p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
+.nk-maint-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px;border:1px solid var(--edge2);border-radius:12px;background:var(--field);cursor:pointer}
+.nk-maint-row+.nk-maint-row{margin-top:9px}
+.nk-maint-row:hover,.nk-maint-row:focus-within{border-color:var(--a1)}
+.nk-maint-row input{appearance:none;-webkit-appearance:none;width:38px;height:22px;border:1px solid var(--edge2);background:var(--solid);border-radius:20px;margin:0;position:relative;cursor:pointer;transition:background .2s;flex:none}
+.nk-maint-row input::before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
+.nk-maint-row input:checked{background:var(--a1);border-color:var(--a1)}
+.nk-maint-row input:checked::before{transform:translateX(16px);background:var(--on-accent)}
+.nk-maint-foot{font-size:12px;color:var(--muted);line-height:1.55;margin:12px 0 0}
+@media(max-width:700px){.nk-contact{grid-template-columns:1fr;gap:10px}.nk-maint{padding:12px}.nk-maint-row{padding:11px}}
 
 /* login */
 #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;position:relative}
@@ -751,12 +771,32 @@ a.btn{text-decoration:none;color:var(--text)}
         <div><label class="f">Current CTC (LPA)</label><input type="number" id="nk-cctc" step="0.1" min="0"></div>
         <div><label class="f">Expected CTC (LPA)</label><input type="number" id="nk-ectc" step="0.1" min="0"></div>
         <div><label class="f">Notice period (days)</label><input type="number" id="nk-notice" min="0" max="365"></div>
-        <div><label class="f" for="nk-phone">Mobile number for applications</label><input type="tel" id="nk-phone" autocomplete="tel" maxlength="40" placeholder="+91 9876543210"></div>
       </div>
-      <div style="margin-top:12px"><b>Scheduled Naukri profile maintenance</b></div>
-      <label class="check"><input type="checkbox" id="nk-refresh-resume"> Refresh my saved résumé once daily (9 AM IST)</label>
-      <label class="check"><input type="checkbox" id="nk-resave-prefs"> Open and save existing job preferences twice daily (9 AM and 6 PM IST; no values changed)</label>
-      <div class="hint">Uses the résumé from Settings → Your profile / resume. Your connected PC must be online and logged in. Tasks run only while idle, are skipped in dry-run mode, and are not retried automatically if the website rejects a change. Enable only if permitted by Naukri.</div>
+      <div class="nk-contact">
+        <div>
+          <label class="f" for="nk-phone">Mobile number</label>
+          <input type="tel" id="nk-phone" autocomplete="tel" inputmode="tel" maxlength="40" placeholder="+91 XXXXXXXXXX" aria-describedby="nk-phone-help">
+        </div>
+        <div class="nk-contact-copy" id="nk-phone-help">
+          <strong>Contact details for applications</strong>
+          <div class="hint">Used to fill mobile and phone number fields. Include your country code if needed.</div>
+        </div>
+      </div>
+      <section class="nk-maint" aria-labelledby="nk-maint-title">
+        <div class="nk-maint-header">
+          <span class="nk-maint-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          <div><h3 id="nk-maint-title">Scheduled profile maintenance</h3><p>Keep your Naukri profile up to date. All times in IST.</p></div>
+        </div>
+        <label class="nk-maint-row">
+          <span class="nk-maint-copy"><strong>Daily résumé refresh</strong><span class="hint">9:00 AM · Uses your latest saved résumé</span></span>
+          <input type="checkbox" role="switch" id="nk-refresh-resume">
+        </label>
+        <label class="nk-maint-row">
+          <span class="nk-maint-copy"><strong>Job preferences refresh</strong><span class="hint">9:00 AM &amp; 6:00 PM · Edit and save without changing values</span></span>
+          <input type="checkbox" role="switch" id="nk-resave-prefs">
+        </label>
+        <p class="nk-maint-foot">Manage your résumé in Settings → Your profile / resume. Keep your PC agent online and logged in. Pending tasks run before live applications or while idle; dry runs skip them. Rejected changes are not automatically retried. Enable only if permitted by Naukri.</p>
+      </section>
       <label class="check" style="margin-top:12px"><input type="checkbox" id="nk-headless"> Hide the Chrome window (works only after you have logged in once with the window visible)</label>
       <label class="check"><input type="checkbox" id="nk-dry"> Dry run — open jobs but never press Apply</label>
       <label class="check"><input type="checkbox" id="nk-otp"> Read verification codes (OTP / “confirm your e-mail”) from my connected Gmail</label>
