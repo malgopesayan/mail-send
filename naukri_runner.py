@@ -381,6 +381,29 @@ def agent_poll(uid: str, info: dict, busy: bool) -> dict:
         tasks = rec.get("maintenance") or {}
         if tasks:
             cfg["run"]["maintenance"] = tasks
+        elif not rec.get("dry_run"):
+            # A normal apply run takes precedence over idle scheduling, but must perform due
+            # opted-in maintenance in the same Chrome session before searching for jobs.
+            from naukri_bot.maintenance_schedule import due_tasks, supports_preflight
+            preferences = merged_naukri(user)
+            if preferences.get("refresh_resume_daily") or preferences.get("resave_preferences_twice_daily"):
+                if not supports_preflight(info.get("version")):
+                    _finish_locked(uid, rec, "failed", "Update the PC agent to version 1.2 or newer for maintenance before applying.")
+                    return {"run": None}
+                try:
+                    state = db.get_private(uid, "naukri_maintenance") or {}
+                    due = due_tasks(datetime.now(ZoneInfo("Asia/Kolkata")), preferences, state, bool(resume and resume.get("path")))
+                except Exception:
+                    _finish_locked(uid, rec, "failed", "Could not check profile maintenance. No applications were started.")
+                    return {"run": None}
+                if due:
+                    rec["preflight_maintenance"] = due
+                    cfg["run"]["preflight_maintenance"] = due
+                    _log(rec, "head", "Pending profile maintenance will run before job search: " + ", ".join(due))
+                else:
+                    _log(rec, "muted", "No profile maintenance due in this time window (already attempted, not scheduled yet, or no saved resume).")
+                if preferences.get("refresh_resume_daily") and not (resume and resume.get("path")):
+                    _log(rec, "warn", "No resume saved on the website; upload one in Settings to enable the daily refresh.")
         rec.update(phase="running", state="Running", started_at=_now(), heartbeat=_now(),
                    message="Scheduled profile maintenance started on your PC." if tasks else "Dry run started on your PC; no applications will be submitted." if rec["dry_run"]
                    else "Application run started on your PC.")
@@ -409,6 +432,17 @@ def agent_progress(uid: str, run_id: str, logs: list, stage: str, counts: dict |
         rec["heartbeat"] = _now()
         for item in logs[:100]:
             _log(rec, item.get("kind", "muted"), item.get("msg", ""))
+            # Record only tasks the worker actually started, after login. If login failed or
+            # the first task failed, a not-yet-started preflight task stays due.
+            for task, text in (("resume", "Refreshing résumé from the saved frontend file."),
+                               ("preferences", "Opening existing job preferences without changing values.")):
+                slot = (rec.get("preflight_maintenance") or {}).get(task)
+                if slot and item.get("msg") == text:
+                    try:
+                        state = db.get_private(uid, "naukri_maintenance") or {}
+                        db.set_private(uid, "naukri_maintenance", {**state, task: slot})
+                    except Exception:
+                        pass
         if stage:
             rec["stage"] = _clean(stage, 40)
         if counts:

@@ -33,7 +33,7 @@ jobs:
       - name: Set unique build version
         shell: pwsh
         run: |
-          python -c "import os,pathlib; pathlib.Path('agent/__init__.py').write_text('__version__ = '+repr('1.1.'+os.environ['GITHUB_RUN_NUMBER'])+'\n', encoding='utf-8')"
+          python -c "import os,pathlib; pathlib.Path('agent/__init__.py').write_text('__version__ = '+repr('1.2.'+os.environ['GITHUB_RUN_NUMBER'])+'\n', encoding='utf-8')"
       - name: Unit checks
         run: python -m pytest -q --noconftest naukri_bot/tests/test_maintenance_update.py
       - name: Build

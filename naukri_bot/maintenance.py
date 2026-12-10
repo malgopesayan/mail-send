@@ -96,7 +96,7 @@ def _preferences(driver):
     if re.search(r"could not save|failed to save|please enter|something went wrong", page_text(driver), re.I):
         raise RuntimeError("Naukri did not accept the preference save")
 
-def run(driver, cfg, tasks):
+def run(driver, cfg, tasks, preflight=False):
     results = []
     failed = False
     for name in ("resume", "preferences"):
@@ -119,5 +119,6 @@ def run(driver, cfg, tasks):
             # Stop on blocked or unexpected pages rather than continuing blindly.
             break
     web_progress.emit("Summary", text="; ".join(results))
-    web_progress.emit("Finished")
+    if not preflight:
+        web_progress.emit("Finished")
     return 1 if failed else 0

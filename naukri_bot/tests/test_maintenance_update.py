@@ -1,6 +1,6 @@
 from datetime import datetime
 from naukri_bot.contact import is_phone_field, phone_value
-from naukri_bot.maintenance_schedule import due_tasks
+from naukri_bot.maintenance_schedule import due_tasks, supports_preflight
 from agent.updater import valid_manifest, version_tuple
 
 
@@ -34,3 +34,11 @@ def test_update_manifest():
     assert not valid_manifest({"version": "bad", "sha256": "a" * 64, "size": 2000})
     assert not valid_manifest({"version": "1.1.3", "sha256": "bad", "size": 2000})
     assert not valid_manifest({"version": "1.1.3", "sha256": "a" * 64, "size": 0})
+
+
+def test_preflight_compatibility():
+    assert supports_preflight("1.2.1")
+    assert not supports_preflight("1.1.999")
+    assert not supports_preflight(None)
+    cfg = {"refresh_resume_daily": True, "resave_preferences_twice_daily": True}
+    assert list(due_tasks(datetime(2026, 12, 10, 10), cfg, {}, True)) == ["resume", "preferences"]

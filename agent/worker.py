@@ -76,6 +76,16 @@ def run(cfg: dict) -> int:
         if maintenance:
             from naukri_bot import maintenance as profile_maintenance
             return profile_maintenance.run(driver, cfg, maintenance)
+        preflight = cfg["run"].get("preflight_maintenance") or {}
+        if preflight and not cfg["run"].get("dry_run"):
+            from naukri_bot import maintenance as profile_maintenance
+            web_progress.emit("Step", step="maintenance_preflight")
+            result = profile_maintenance.run(driver, cfg, preflight, preflight=True)
+            if result:
+                web_progress.emit("Step", step="maintenance_preflight_failed")
+                web_progress.emit("Finished")
+                return result
+            web_progress.emit("Step", step="maintenance_preflight_done")
         web_progress.emit("Searching")
         bot.run_once()
         summary = bot.summary()
