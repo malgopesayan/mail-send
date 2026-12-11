@@ -3,8 +3,7 @@
 provider = "groq"   -> Groq only (all saved keys are rotated on rate limit)
 provider = "nvidia" -> NVIDIA only
 provider = "auto"   -> Groq first; when every Groq key errors, switch to NVIDIA.
-                       After a Groq failure it is skipped for GROQ_COOLDOWN seconds
-                       so the rest of the run doesn't waste time on a dead provider.
+                       During a Groq cooldown, NVIDIA is tried first, with Groq still available as backup.
 """
 import time
 import json
@@ -34,6 +33,17 @@ def json_object(text):
         except json.JSONDecodeError:
             continue
     return None
+
+
+def valid_json(obj, required_keys=()):
+    if not obj or any(k not in obj for k in required_keys):
+        return False
+    if "is_job_post" in required_keys:
+        if type(obj["is_job_post"]) is not bool:
+            return False
+        if obj["is_job_post"] and any(type(obj.get(k)) is not bool for k in ("is_direct_listing", "role_match")):
+            return False
+    return True
 
 
 class LLMError(Exception):
@@ -73,7 +83,7 @@ class LLM:
         if self.provider == "auto":
             names = ["groq", "nvidia"]
             if time.time() < _groq_dead_until.get(self.uid, 0) and have["nvidia"]:
-                names = ["nvidia"]          # Groq was just exhausted - go straight to NVIDIA
+                names = ["nvidia", "groq"]  # NVIDIA first, but never strand a request if it fails
         else:
             names = [self.provider]
         return [n for n in names if have[n]]
@@ -104,12 +114,13 @@ class LLM:
                     kind, msgs, temperature, max_tokens, json_mode)
                 if json_mode:
                     obj = json_object(text)
-                    if not obj or any(k not in obj for k in required_keys):
-                        self.log(f"  ⚠ {name.upper()} returned invalid JSON; retrying once", "warn")
+                    if not valid_json(obj, required_keys):
+                        self.log(f"  ⚠ {name.upper()} returned invalid JSON; retrying with more output tokens", "warn")
+                        retry_msgs = list(msgs) + [{"role": "user", "content": "Return one complete JSON object only. Use real JSON booleans, quoted strings and escaped newlines. Include all required fields. No markdown or reasoning."}]
                         text = (self._groq if name == "groq" else self._nvidia)(
-                            kind, msgs, temperature, max_tokens, json_mode)
+                            kind, retry_msgs, 0.0, max(max_tokens, 3072), json_mode)
                         obj = json_object(text)
-                    if not obj or any(k not in obj for k in required_keys):
+                    if not valid_json(obj, required_keys):
                         raise LLMError("invalid or incomplete JSON")
                     text = json.dumps(obj, ensure_ascii=False)
                 if self.last_used and self.last_used != name:
@@ -118,7 +129,7 @@ class LLM:
                 return text
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{name}: {str(exc)[:160]}")
-                if name == "groq" and self.provider == "auto":
+                if name == "groq" and self.provider == "auto" and not isinstance(exc, LLMError):
                     _groq_dead_until[self.uid] = time.time() + GROQ_COOLDOWN
                 if name != order[-1]:
                     self.log(f"  ⚠ {name.upper()} failed ({str(exc)[:100]}) → switching to {order[order.index(name) + 1].upper()}", "warn")

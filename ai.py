@@ -364,7 +364,7 @@ def extract_with_retries(llm: LLM, raw: bytes, log, profile: str, cand: dict, wa
 def extract_from_post(llm: LLM, post_text: str, profile: str, cand: dict, roles: list[str], manual: bool = False) -> dict:
     messages = build_post_messages(profile[:5000], cand, post_text[:4000], roles, manual=manual)
     out = llm.complete("chat", messages,
-                       temperature=0.2, max_tokens=2048, json_mode=True, required_keys=("is_job_post",))
+                       temperature=0.2, max_tokens=3072, json_mode=True, required_keys=("is_job_post",))
     data = parse_json(out)
     if not isinstance(data, dict) or "is_job_post" not in data:
         raise BadOutput("the AI reply was not readable JSON")

@@ -9,6 +9,7 @@ import re
 import threading
 import traceback
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,9 +32,9 @@ EMAIL_RE = matching.EMAIL_RE
 MODE_STEPS = {"search": ["search"], "process": ["process"], "send_only": ["send"],
               "send": ["process", "send"], "both": ["search", "process", "send"], "resume": ["resume"],
               "boards": ["boards"]}
-MAX_ATTEMPTS = 4            # a post that breaks the AI this many times is dropped
-OUTAGE_STREAK = 3           # this many failures in a row = the AI is down: pause, keep the rest
-RETRY_WAIT_SECONDS = 8
+POST_WORKERS = 4            # bounded per-user AI concurrency; database writes stay serial
+POST_PASSES = 3              # first pass + two retry passes in the same run
+RETRY_WAIT_SECONDS = 5
 
 # ---------------------------------------------------------------- run state ----
 
@@ -114,6 +115,8 @@ def _worker(uid, steps, trigger, st: RunState, only=None):
                  "send": step_send, "boards": step_boards}[step](ctx)
             if st.stop.is_set():
                 status = "stopped"
+            elif ctx.stats.get("pending"):
+                status = "partial"
     except Exception:  # noqa: BLE001
         status = "error"
         st.add("❌ Run crashed: " + traceback.format_exc()[-600:], "fail")
@@ -145,9 +148,12 @@ class Ctx:
         self.settings = s
         self.cand = self.user["candidate"]
         self.llm = LLM(uid, s, self.secrets, log=self.log)
+        # Automated LinkedIn discovery always uses both saved providers, in Groq-first order.
+        # Other workflows still respect the provider selected in Settings.
+        self.post_llm = LLM(uid, {**s, "llm_provider": "auto"}, self.secrets, log=self.log)
         self.harvest_key = self.secrets.get("harvest_key", "")
         self.profile = (self.user.get("profile_text") or "").strip()
-        self.stats = {"found": 0, "checked": 0, "added": 0, "processed": 0, "failed": 0, "sent": 0, "send_failed": 0}
+        self.stats = {"found": 0, "checked": 0, "added": 0, "processed": 0, "failed": 0, "sent": 0, "send_failed": 0, "pending": 0}
         self._resume = None
 
     def log(self, msg, kind="info"):
@@ -229,15 +235,16 @@ def post_key(post_id: str) -> str:
 
 def step_search(ctx: Ctx):
     ctx.log("— LinkedIn search —", "head")
-    if not ctx.llm.ready():
-        return ctx.log("❌ " + ctx.llm.missing_message(), "fail")
+    if not ctx.post_llm.ready():
+        ctx.stats["pending"] = db.queue_count(ctx.uid)
+        return ctx.log("❌ " + ctx.post_llm.missing_message(), "fail")
 
     # 1) whatever the last run could not check comes FIRST
     pending = db.queue_list(ctx.uid)
     if pending:
         ctx.log(f"↻ {len(pending)} post(s) left over from an earlier run — checking these first.", "head")
         if not process_queue(ctx, pending):
-            return                      # stopped or AI down: don't spend HarvestAPI credits now
+            return                      # do not spend new HarvestAPI credits while old posts remain
 
     if not ctx.harvest_key:
         return ctx.log("❌ Add your HarvestAPI key in Settings first.", "fail")
@@ -297,8 +304,9 @@ def step_search(ctx: Ctx):
 def step_resume(ctx: Ctx):
     """Check only the leftover posts (no HarvestAPI calls)."""
     ctx.log("— Continuing unchecked posts —", "head")
-    if not ctx.llm.ready():
-        return ctx.log("❌ " + ctx.llm.missing_message(), "fail")
+    if not ctx.post_llm.ready():
+        ctx.stats["pending"] = db.queue_count(ctx.uid)
+        return ctx.log("❌ " + ctx.post_llm.missing_message(), "fail")
     pending = db.queue_list(ctx.uid)
     if not pending:
         return ctx.log("Nothing waiting to be checked.")
@@ -306,10 +314,12 @@ def step_resume(ctx: Ctx):
 
 
 def process_queue(ctx: Ctx, items: list[dict]) -> bool:
-    """AI-checks queued posts. A post leaves the queue only after it has really been judged.
-    Returns False if it had to stop early (Stop button or AI unavailable)."""
+    """Parallel AI extraction; serialize all queue, job, dedupe and stats mutations.
+    Retry only failed items in this run; never mark a provider failure as judged.
+    """
     ctx.need_profile_warning()
-    ctx.log(f"AI provider: {ctx.llm.provider.upper()} · {len(items)} post(s) to check", "muted")
+    workers = min(POST_WORKERS, max(1, len(items)))
+    ctx.log(f"AI routing: Groq → NVIDIA (available keys) · {workers} parallel workers · {len(items)} post(s)", "head")
     s, keywords = ctx.settings, ctx.user.get("keywords") or []
     strict = bool(s.get("strict_match", True))
     exclude = s.get("exclude_words") or []
@@ -318,69 +328,86 @@ def process_queue(ctx: Ctx, items: list[dict]) -> bool:
     sigs = {signature(r) for r in db.list_jobs(ctx.uid)}
     seen = db.get_seen(ctx.uid)
     skipped: dict[str, int] = {}
-    streak: list[dict] = []         # consecutive provider failures
-    finished = True
     expired_before = (date.today() - timedelta(days=config.QUEUE_EXPIRE_DAYS)).isoformat()
+    local = threading.local()
+    resolved = 0
+    total = len(items)
 
     def done(item, reason=""):
+        nonlocal resolved
         db.queue_remove(ctx.uid, item["id"])
         seen.append(item["id"])
+        resolved += 1
         if reason:
             skipped[reason] = skipped.get(reason, 0) + 1
         if len(seen) % 20 == 0:
             db.save_seen(ctx.uid, seen)
 
-    def bump(item):
-        attempts = item.get("attempts", 0) + 1
-        if attempts >= MAX_ATTEMPTS:
-            done(item, "gave up after repeated errors")
-        else:
-            db.queue_update(ctx.uid, item["id"], {"attempts": attempts})
+    def extract(item):
+        # A private router per worker avoids concurrent mutation of its key rotation / last_used.
+        if not hasattr(local, "llm"):
+            local.llm = LLM(ctx.uid, {**s, "llm_provider": "auto"}, ctx.secrets, log=ctx.log)
+        return ai.extract_from_post(local.llm, item.get("content") or "",
+                                    ctx.profile or "(no profile)", ctx.cand, keywords)
 
+    todo = list(enumerate(items, 1))
     try:
-        for i, item in enumerate(items, 1):
-            if ctx.stopped():
-                finished = False
-                break
-            tag, content = f"[{i}/{len(items)}]", item.get("content") or ""
-            if (item.get("queued_at") or "9999")[:10] < expired_before:
-                done(item, "expired")
-                continue
-            reason = matching.prefilter_post(content, keywords, exclude, strict)
-            if reason:
-                done(item, reason)
-                continue
-            try:
-                f = ai.extract_from_post(ctx.llm, content, ctx.profile or "(no profile)", ctx.cand, keywords)
-            except ai.BadOutput as exc:
-                ctx.log(f"{tag} {exc} — will retry later", "warn")
-                bump(item)
-                continue
-            except Exception as exc:  # noqa: BLE001
-                ctx.log(f"{tag} AI error: {str(exc)[:160]}", "warn")
-                streak.append(item)
-                if len(streak) >= OUTAGE_STREAK:
-                    finished = False
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="linkedin-ai") as pool:
+            for pass_no in range(1, POST_PASSES + 1):
+                if not todo or ctx.stopped():
                     break
-                if ctx.wait(RETRY_WAIT_SECONDS * len(streak)):
-                    finished = False
-                    break
-                continue
-            for failed in streak:       # the AI works, so those posts themselves were the problem
-                bump(failed)
-            streak = []
-            ctx.stats["checked"] += 1
-            done(item, judge_post(ctx, tag, item, f, content, keywords, strict, exclude, locations, min_score, sigs))
+                if pass_no > 1:
+                    ctx.log(f"↻ Retry {pass_no - 1}/{POST_PASSES - 1}: {len(todo)} failed post(s) in this run", "head")
+                    if ctx.wait(RETRY_WAIT_SECONDS * (pass_no - 1)):
+                        break
+                retry = []
+                for offset in range(0, len(todo), workers):
+                    if ctx.stopped():
+                        break
+                    futures = []
+                    for i, item in todo[offset:offset + workers]:
+                        if ctx.stopped():
+                            break
+                        content = item.get("content") or ""
+                        if (item.get("queued_at") or "9999")[:10] < expired_before:
+                            done(item, "expired")
+                            continue
+                        reason = matching.prefilter_post(content, keywords, exclude, strict)
+                        if reason:
+                            done(item, reason)
+                            continue
+                        futures.append((i, item, pool.submit(extract, item)))
+                    # Finish only this bounded batch on Stop; no new work is submitted.
+                    for i, item, future in futures:
+                        tag = f"[{i}/{total}]"
+                        try:
+                            fields = future.result()
+                        except Exception as exc:  # noqa: BLE001
+                            ctx.log(f"{tag} AI error (pass {pass_no}/{POST_PASSES}): {str(exc)[:160]}", "warn")
+                            item["attempts"] = int(item.get("attempts") or 0) + 1
+                            db.queue_update(ctx.uid, item["id"], {"attempts": item["attempts"]})
+                            retry.append((i, item))
+                            continue
+                        reason = judge_post(ctx, tag, item, fields, item.get("content") or "",
+                                            keywords, strict, exclude, locations, min_score, sigs)
+                        ctx.stats["checked"] += 1
+                        done(item, reason)
+                    if (offset // workers + 1) % 5 == 0 or offset + workers >= len(todo):
+                        ctx.log(f"Progress: {resolved}/{total} resolved · {total - resolved} remaining", "muted")
+                todo = retry
     finally:
         db.save_seen(ctx.uid, seen)
 
     if skipped:
         ctx.log("Skipped: " + ", ".join(f"{v} {k}" for k, v in skipped.items()), "muted")
     left = db.queue_count(ctx.uid)
-    if not finished:
-        why = "Stopped" if ctx.stopped() else "AI is unavailable (rate limit or API error) — pausing"
-        ctx.log(f"⏸ {why}. {left} unchecked post(s) saved; the next run checks them first.", "warn")
-    return finished
+    ctx.stats["pending"] = left
+    if left:
+        why = "Stopped" if ctx.stopped() else "AI retries exhausted"
+        ctx.log(f"⏸ {why}. {left} unchecked post(s) saved; Continue checking retries them.", "warn")
+    else:
+        ctx.log(f"✅ Queue complete: {resolved}/{total} resolved · 0 pending", "success")
+    return not left and not ctx.stopped()
 
 
 def judge_post(ctx, tag, item, f, content, keywords, strict, exclude, locations, min_score, sigs) -> str:

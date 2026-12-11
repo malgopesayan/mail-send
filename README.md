@@ -37,8 +37,7 @@ Posts are dropped if they are from job seekers, courses/scams, off-target or con
 low-confidence screenshot, suspicious draft, or an address already mailed (checked against the latest 600 jobs).
 
 ### Never lose unchecked posts
-Fetched posts go into a queue before the AI sees them. After 3 AI failures in a row, a Stop or a restart, the rest stay
-queued and are checked first next time (**Continue checking** does only that). Posts queued over 21 days expire.
+Fetched posts go into a queue before the AI sees them. Automated LinkedIn search uses Groq first, NVIDIA fallback (even when another provider is selected for other features), four parallel AI workers, and two retry passes for failed posts in the same run. Database writes and duplicate checks remain serial. Failed posts stay queued after retries; the run is marked partial rather than done. **Continue checking** retries the backlog without spending HarvestAPI credits. Stop finishes only the active batch. Posts expire according to the existing queue retention setting.
 
 ### Stop / Start
 The button that starts a run also stops it. The item in progress finishes first.
