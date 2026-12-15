@@ -88,6 +88,8 @@ function madeHTML(d){
   const p = d.preview, list = a => a.map(x=>'• '+esc(x)).join('\n');
   const part = (title, body) => body ? `<h4>${title}</h4>${body}` : '';
   return part('Based on', esc(d.based_on)+' · '+esc(d.model))
+    + (d.page_count ? part('ATS layout', esc(d.page_count+' page'+(d.page_count===1?'':'s')+' · Searchable PDF'+(d.experience_months==null?'':' · '+d.experience_months+' months of dated experience'))) : '')
+    + part('Layout notes', list(d.layout_notes||[]))
     + part('Headline', esc(p.headline)) + part('Summary', esc(p.summary)) + part('Skills', esc(p.skills.join(', ')))
     + part('Experience', p.experience.map(e=>`<b>${esc([e.role,e.company,e.dates].filter(Boolean).join(' · '))}</b>\n${list(e.bullets)}`).join('\n'))
     + part('Projects', p.projects.map(e=>`<b>${esc(e.name)}</b>\n${list(e.bullets)}`).join('\n'))
@@ -168,8 +170,8 @@ $('#rv-in').onchange = async e => { const f=e.target.files[0]; e.target.value=''
 $('#rv-rows').onclick = async e => { const b=e.target.closest('[data-rv]'); if(!b || !confirm('Remove this resume?')) return;
   try{ await api('/api/resumes/'+b.dataset.rv,{method:'DELETE'}); await reloadMe(); }catch(x){ fail(x); } };
 $('#rm-make').onclick = e => busy(e.currentTarget, async()=>{ $('#rm-out').textContent='Writing your resume… this can take a minute or two.';
-  try{ const d = await api('/api/resume/make',{method:'POST'}); $('#rm-out').innerHTML = madeHTML(d); $('#rm-dl').hidden=false; }catch(x){ $('#rm-out').textContent=''; fail(x); } });
-$('#rm-dl').onclick = e => busy(e.currentTarget, async()=>{ try{ await download('/api/resume/make/download','Resume.docx'); }catch(x){ fail(x); } });
+  try{ const d = await api('/api/resume/make',{method:'POST'}); $('#rm-out').innerHTML = madeHTML(d); $('#rm-dl').dataset.filename=d.name; $('#rm-dl').hidden=false; }catch(x){ $('#rm-out').textContent=''; fail(x); } });
+$('#rm-dl').onclick = e => busy(e.currentTarget, async()=>{ try{ await download('/api/resume/make/download',$('#rm-dl').dataset.filename||'Resume.pdf'); }catch(x){ fail(x); } });
 
 const saveSecret = async (body, msg) => { try{ setME(await api('/api/secrets',{method:'PUT',body})); toast(msg,'good'); return true; }catch(x){ fail(x); } };
 $('#az-save').onclick = async () => { const i=$('#az-id').value.trim(), k=$('#az-key').value.trim(); if(!i||!k) return toast('Enter both ID and key','bad'); if(await saveSecret({adzuna_app_id:i, adzuna_app_key:k},'Adzuna keys saved')){ $('#az-id').value=''; $('#az-key').value=''; } };
