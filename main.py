@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
@@ -31,6 +32,7 @@ import tracker
 from auth import current_user
 
 app = FastAPI(title="Job Mailer v2")
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=3)
 app.include_router(scheduler.router)
 app.include_router(assistant.router)
 app.include_router(features.router)
@@ -48,6 +50,13 @@ async def security_headers(request, call_next):
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path == "/":
+        response.headers["Cache-Control"] = "no-cache"
+    elif (request.url.path.startswith("/static/") and request.url.path.endswith((".css", ".js"))
+          and request.query_params.get("v") and response.status_code in (200, 304)):
+        response.headers["Cache-Control"] = "public, max-age=86400"
+    elif request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -490,14 +499,14 @@ async def upload_screenshots(files: list[UploadFile] = File(...), u: dict = Depe
 
 
 @app.get("/api/screenshots")
-def list_screenshots(u: dict = Depends(current_user)):
+def list_screenshots(include_urls: bool = True, u: dict = Depends(current_user)):
     uid = u["uid"]
     out = []
     for f in storage.list_files(config.SCREENSHOT_BUCKET, uid):
         if Path(f["name"]).suffix.lower() in config.IMAGE_EXTENSIONS:
             out.append({"name": f["name"], "label": re.sub(r"^[0-9a-f]{8}_", "", f["name"]),
                         "size": (f.get("metadata") or {}).get("size", 0),
-                        "url": storage.signed_url(config.SCREENSHOT_BUCKET, f"{uid}/{f['name']}")})
+                        "url": storage.signed_url(config.SCREENSHOT_BUCKET, f"{uid}/{f['name']}") if include_urls else ""})
     return {"files": out, "limit": config.MAX_PENDING_SCREENSHOTS}
 
 
