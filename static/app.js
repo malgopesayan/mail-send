@@ -46,13 +46,19 @@ async function busy(btn, fn){ if(btn.disabled) return; const h=btn.innerHTML; bt
 
 /* ---------- firebase ---------- */
 let auth = null, bootGeneration = 0;
-function hideStartup(){ const el=$('#startup'); if(el) el.hidden=true; }
+const initialStats=$('#stats').innerHTML, initialJobs=$('#jobs').innerHTML;
+function lockWorkspace(){
+  const app=$('#app'); app.inert=true; app.setAttribute('aria-busy','true');
+}
+function unlockWorkspace(){
+  const app=$('#app'); app.inert=false; app.removeAttribute('aria-busy');
+}
 if (typeof firebase==='undefined' || !window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.apiKey) {
-  hideStartup();
+  $('#app').hidden=true; lockWorkspace();
   $('#login').hidden = false; $('#login-err').textContent = typeof firebase==='undefined'?'Could not load Google sign-in. Check your connection and reload.':'Server is missing FIREBASE_WEB_CONFIG_JSON — see README step 3.';
 } else {
   firebase.initializeApp(window.FIREBASE_CONFIG); auth = firebase.auth();
-  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ++bootGeneration; ME=null; JOBS=[]; SHOTS=[]; shown.clear(); lastSeq=0; $('#console').replaceChildren(); stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; hideStartup(); $('#login').hidden=false; } });
+  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ++bootGeneration; ME=null; JOBS=[]; SHOTS=[]; shown.clear(); lastSeq=0; $('#console').replaceChildren(); stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; lockWorkspace(); $('#login').hidden=false; } });
 }
 $('#btn-google').onclick = async () => {
   $('#login-err').textContent = '';
@@ -80,17 +86,23 @@ async function api(path, opt={}) {
 async function boot(user){
   const generation=++bootGeneration;
   const current=()=>generation===bootGeneration && auth?.currentUser?.uid===user.uid;
+  lockWorkspace();
+  // Show the dashboard shell, never another account's previously rendered data.
+  if(!ME){ $('#login').hidden=true; $('#app').hidden=false; }
+  $('#stats').innerHTML=initialStats;
+  $('#jobs').innerHTML=initialJobs;
+  $('#setup').hidden=true; $('#fu-panel').hidden=true; $('#queue').hidden=true;
+  $('#m-name').textContent=''; $('#m-email').textContent=''; $('#avatar').removeAttribute('src');
   // Request primary dashboard data in parallel with profile/settings.
   let initialJobsRevision=null;
   const jobsRequest=api('/api/jobs',{onResponse:r=>{initialJobsRevision=r.headers.get('X-Jobs-Revision');}})
     .then(rows=>({rows}),error=>({error}));
   let me;
   try { me = await api('/api/me'); }
-  catch(e){ if(current()){ hideStartup(); $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); } return; }
+  catch(e){ if(current()){ lockWorkspace(); $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); } return; }
   if(!current()) return;
   ME=me; JOBS=[]; SHOTS=[]; shown.clear();
-  $('#login').hidden = true; hideStartup(); $('#app').hidden = false;
-  $('#jobs').innerHTML='<tr><td colspan="6"><div class="empty">Loading applications…</div></td></tr>';
+  $('#login').hidden = true; $('#app').hidden = false;
   const av=$('#avatar'); av.onerror=()=>{av.style.visibility='hidden'}; av.style.visibility='visible'; if(user.photoURL) av.src=user.photoURL; else av.style.visibility='hidden'; $('#m-name').textContent = ME.name||''; $('#m-email').textContent = ME.email||'';
   fillSettings(); renderSetup();
   const q = new URLSearchParams(location.search);
@@ -106,6 +118,7 @@ async function boot(user){
     }
   }
   else { toast(primary.error?.message||'Could not load applications','bad'); renderJobs(); }
+  unlockWorkspace();
   // Let the primary dashboard paint before fetching secondary data.
   // Run history and schedules are fetched when their tabs are opened.
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
