@@ -20,7 +20,14 @@ function nkFill(d){
   $('#nk-status').textContent = st.session === 'needs_login' ? 'Login needed — start a run and log in to Naukri in the Chrome window on your PC'
     : (st.last_run ? `last run ${st.last_run}${st.last_summary ? ' · ' + st.last_summary : ''}` : '');
 }
-async function nkLoad(){ try{ nkFill(await api('/api/naukri')); }catch(e){ /* panel stays empty if the API is unreachable */ } }
+let nkLoading=false;
+async function nkLoad(){
+  if(nkLoading || !auth?.currentUser) return;
+  const uid=auth.currentUser.uid; nkLoading=true;
+  try{ const data=await api('/api/naukri'); if(auth.currentUser?.uid===uid) nkFill(data); }
+  catch(e){ /* panel stays empty if the API is unreachable */ }
+  finally{ nkLoading=false; }
+}
 $('#nk-save').onclick = e => busy(e.currentTarget, async () => { try{
   const body = {
     keywords: nkLines('#nk-kw'), locations: nkLines('#nk-loc'),
@@ -146,7 +153,11 @@ $('#nk-preview').onclick = () => nkRunAction('start',true);
 $('#nk-stop').onclick = () => nkRunAction('stop');
 if(auth) auth.onAuthStateChanged(u => {
   clearInterval(nkPollTimer);
-  if(u){ nkLoad(); nkPoll(); nkPollTimer=setInterval(nkPoll,4000); }
+  if(u){
+    // Keep unified console status working, but do not compete with dashboard boot.
+    nkPollTimer=setInterval(nkPoll,4000);
+    if(view==='naukri'){ nkLoad(); nkPoll(); }
+  }
   else {
     NK=null; NK_AGENT=null; nkConsoleReset(); nkAgentFill(null);
     $('#nk-agent-code').value=''; $('#nk-agent-code-box').hidden=true;
