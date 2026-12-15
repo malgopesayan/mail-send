@@ -326,12 +326,13 @@ def tailor_download(job_id: str, u: dict = Depends(current_user)):
     row = job.get("tailored_draft") or job.get("tailored")
     if not row or not row["path"].startswith(f"{uid}/"):
         raise HTTPException(404, "No resume made for this job yet")
-    return _download(storage.download(config.RESUME_BUCKET, row["path"]), row["name"], DOCX_MIME)
+    return _download(storage.download(config.RESUME_BUCKET, row["path"]), row["name"],
+                     "application/pdf" if row["name"].lower().endswith(".pdf") else DOCX_MIME)
 
 
 @router.post("/api/resume/make")
 def make_general(u: dict = Depends(current_user)):
-    """A clean general resume from your main resume, as a Word file."""
+    """A clean general resume from your main resume, as a searchable PDF."""
     uid = u["uid"]
     try:
         draft = resumes.make(uid, db.get_user(uid), db.get_secrets(uid), None, "default")
@@ -348,4 +349,5 @@ def download_general(u: dict = Depends(current_user)):
     row = db.get_private(u["uid"], "general_resume")
     if not row:
         raise HTTPException(404, "Make the resume first")
-    return _download(storage.download(config.RESUME_BUCKET, row["path"]), row["name"], DOCX_MIME)
+    return _download(storage.download(config.RESUME_BUCKET, row["path"]), row["name"],
+                     "application/pdf" if row["name"].lower().endswith(".pdf") else DOCX_MIME)
