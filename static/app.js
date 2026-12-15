@@ -45,12 +45,14 @@ function toast(msg, kind=''){ const d=document.createElement('div'); d.className
 async function busy(btn, fn){ if(btn.disabled) return; const h=btn.innerHTML; btn.disabled=true; btn.innerHTML='<span class="spin"></span>'; try{ return await fn(); } finally{ btn.disabled=false; btn.innerHTML=h; } }
 
 /* ---------- firebase ---------- */
-let auth = null;
-if (!window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.apiKey) {
-  $('#login').hidden = false; $('#login-err').textContent = 'Server is missing FIREBASE_WEB_CONFIG_JSON — see README step 3.';
+let auth = null, bootGeneration = 0;
+function hideStartup(){ const el=$('#startup'); if(el) el.hidden=true; }
+if (typeof firebase==='undefined' || !window.FIREBASE_CONFIG || !window.FIREBASE_CONFIG.apiKey) {
+  hideStartup();
+  $('#login').hidden = false; $('#login-err').textContent = typeof firebase==='undefined'?'Could not load Google sign-in. Check your connection and reload.':'Server is missing FIREBASE_WEB_CONFIG_JSON — see README step 3.';
 } else {
   firebase.initializeApp(window.FIREBASE_CONFIG); auth = firebase.auth();
-  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ME=null; lastSeq=0; $('#console').replaceChildren(); stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; $('#login').hidden=false; } });
+  auth.onAuthStateChanged(async u => { if (u) await boot(u); else { ++bootGeneration; ME=null; JOBS=[]; SHOTS=[]; shown.clear(); lastSeq=0; $('#console').replaceChildren(); stopPoll(); resetChat(); $('#chat').hidden=true; $('#app').hidden=true; hideStartup(); $('#login').hidden=false; } });
 }
 $('#btn-google').onclick = async () => {
   $('#login-err').textContent = '';
@@ -74,19 +76,37 @@ async function api(path, opt={}) {
 }
 
 async function boot(user){
-  try { ME = await api('/api/me'); }
-  catch(e){ $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); return; }
-  $('#login').hidden = true; $('#app').hidden = false;
+  const generation=++bootGeneration;
+  const current=()=>generation===bootGeneration && auth?.currentUser?.uid===user.uid;
+  // Request primary dashboard data in parallel with profile/settings.
+  const jobsRequest=api('/api/jobs').then(rows=>({rows}),error=>({error}));
+  let me;
+  try { me = await api('/api/me'); }
+  catch(e){ if(current()){ hideStartup(); $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); } return; }
+  if(!current()) return;
+  ME=me; JOBS=[]; SHOTS=[]; shown.clear();
+  $('#login').hidden = true; hideStartup(); $('#app').hidden = false;
+  $('#jobs').innerHTML='<tr><td colspan="6"><div class="empty">Loading applications…</div></td></tr>';
   const av=$('#avatar'); av.onerror=()=>{av.style.visibility='hidden'}; av.style.visibility='visible'; if(user.photoURL) av.src=user.photoURL; else av.style.visibility='hidden'; $('#m-name').textContent = ME.name||''; $('#m-email').textContent = ME.email||'';
   fillSettings(); renderSetup();
   const q = new URLSearchParams(location.search);
   if (q.get('gmail')) { show('settings'); q.get('gmail')==='connected' ? toast('Gmail connected 🎉','good') : toast('Gmail connection failed: '+(q.get('msg')||'unknown'),'bad'); history.replaceState({},'','/'); }
-  await Promise.all([loadJobs(), loadShots()]); loadRuns(); loadSched(); loadQueue(); startPoll(true);
+  const primary=await jobsRequest;
+  if(!current()) return;
+  if(Array.isArray(primary.rows)){ JOBS=primary.rows; renderJobs(); }
+  else { toast(primary.error?.message||'Could not load applications','bad'); renderJobs(); }
+  // Let the primary dashboard paint before fetching secondary data.
+  // Run history and schedules are fetched when their tabs are opened.
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(!current()) return;
+    startPoll(true);
+    if(view!=='shots') loadShots(false);
+  }));
 }
 
 /* ---------- navigation ---------- */
 function show(v){ view=v; $$('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v)); $$('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
-  if(v==='console') loadRuns(); if(v==='shots') loadShots(); if(v==='sched') loadSched(); if(v==='insights') loadInsights(); if(v==='board') renderBoard(); window.scrollTo(0,0); }
+  if(v==='console') loadRuns(); if(v==='shots') loadShots(); if(v==='sched') loadSched(); if(v==='insights') loadInsights(); if(v==='board') renderBoard(); if(v==='naukri' && typeof nkLoad==='function'){ if(!NK) nkLoad(); nkPoll(); } window.scrollTo(0,0); }
 $('#tabs').onclick = e => { const b=e.target.closest('button'); if(b) show(b.dataset.v); };
 $('#avatar').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
 document.addEventListener('click', e => { if(!e.target.closest('#menu')) $('#menu').hidden = true; });
@@ -295,10 +315,10 @@ $('#q-discard').onclick = async () => { if(!confirm(`Throw away ${QUEUED} unchec
 
 const shown = new Map();
 function renderStats(items){
-  $('#stats').innerHTML = items.map(([l,v,suf,tone,k])=>{const active=k==='high'?filt.p==='High'&&filt.s==='all':k===filt.s&&!filt.p; const inner=`<div class="l">${l}</div><div class="v">${shown.get(l)??0}${suf}</div>`; return k?`<button type="button" class="stat glass kpi ${active?'selected':''}" data-kpi="${k}" aria-pressed="${active}" style="--tone:var(${tone})">${inner}</button>`:`<div class="stat glass" style="--tone:var(${tone})">${inner}</div>`;}).join('');
+  $('#stats').innerHTML = items.map(([l,v,suf,tone,k])=>{const active=k==='high'?filt.p==='High'&&filt.s==='all':k===filt.s&&!filt.p; const inner=`<div class="l">${l}</div><div class="v">${shown.get(l)??v}${suf}</div>`; return k?`<button type="button" class="stat glass kpi ${active?'selected':''}" data-kpi="${k}" aria-pressed="${active}" style="--tone:var(${tone})">${inner}</button>`:`<div class="stat glass" style="--tone:var(${tone})">${inner}</div>`;}).join('');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   $$('#stats .v').forEach((el,i) => {
-    const [l,v,suf] = items[i], from = shown.get(l)??0, t0 = performance.now(); shown.set(l,v);
+    const [l,v,suf] = items[i], from = shown.get(l)??v, t0 = performance.now(); shown.set(l,v);
     if (still || from===v) return el.textContent = v+suf;
     const step = now => { const k = Math.min(1,(now-t0)/650); el.textContent = Math.round(from+(v-from)*(1-Math.pow(1-k,3)))+suf; if(k<1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
@@ -353,7 +373,7 @@ async function poll(generation=pollGeneration){
     const finished=was&&!s.running;
     await syncDashboard(s, finished);
     if(generation!==pollGeneration || !auth?.currentUser) return;
-    if(finished){ loadShots(); loadRuns(); toast('Run finished','good'); }
+    if(finished){ loadShots(view==='shots'); if(view==='console') loadRuns(); toast('Run finished','good'); }
     delay=s.running ? 1500 : (document.hidden ? 15000 : 5000);
   }catch(e){}
   finally {
@@ -377,7 +397,10 @@ async function loadRuns(){ try{ const r = await api('/api/runs');
   $('#runs').innerHTML = r.length ? r.map(x=>`<div class="runrow"><span><b>${esc(x.trigger)}</b> · ${esc((x.steps||[]).join(' → '))}</span><span class="${x.status==='done'?'ok':'bad'}">${esc(x.status)}</span><span class="sub" style="width:100%">${new Date(x.started_at).toLocaleString()} — ${esc(x.summary||'')}</span></div>`).join('') : '<div class="empty">No runs yet.</div>'; }catch(e){} }
 
 /* ---------- screenshots ---------- */
-async function loadShots(){ try{ const d = await api('/api/screenshots'); SHOTS=d.files; $('#maxmb').textContent=10;
+async function loadShots(includeUrls=true){ try{ const uid=auth?.currentUser?.uid;
+  const d = await api('/api/screenshots'+(includeUrls?'':'?include_urls=false'));
+  if(!uid || auth?.currentUser?.uid!==uid || (!includeUrls && view==='shots')) return;
+  SHOTS=d.files; $('#maxmb').textContent=10;
   $('#shot-count').textContent = `${SHOTS.length} waiting (limit ${d.limit})`;
   $('#thumbs').innerHTML = SHOTS.map(s=>`<div class="thumb">${s.url?`<img src="${esc(s.url)}" loading="lazy" alt="">`:'<div style="height:120px"></div>'}<span title="${esc(s.label)}">${esc(s.label)}</span><button data-del="${esc(s.name)}" aria-label="Delete">×</button></div>`).join('');
   renderRunButtons(); }catch(e){} }
