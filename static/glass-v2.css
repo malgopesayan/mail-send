@@ -318,20 +318,3 @@ input[type=email],input[type=tel],input[type=search],textarea,select{
 #app[aria-busy=true] .stat .v{color:var(--muted)}
 #app[aria-busy=true] #jobs td{height:54px}
 #app[aria-busy=true] .avatar{visibility:hidden}
-
-/* Application filters: inset rounded tabs, balanced control heights and safe wrapping. */
-.opportunities-panel .ph{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
-.opportunities-panel .opp-title{margin:0;min-width:0}
-.opportunities-panel .toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(124px,auto);gap:8px;align-items:center;width:100%;min-width:0}
-#f-status.seg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:4px;min-width:0;width:100%;max-width:none;overflow:hidden;border-radius:13px;background:var(--field);border:1px solid var(--edge2)}
-#f-status.seg button{min-width:0;min-height:32px;padding:6px 5px;border:1px solid transparent;border-radius:9px;line-height:1.25;font-size:12px;white-space:nowrap;transition:background-color .18s,color .18s,box-shadow .18s}
-#f-status.seg button:not(.on):hover{background:var(--glass2);color:var(--text)}
-#f-status.seg button.on{border-radius:9px;box-shadow:0 2px 5px var(--edge2);font-weight:700}
-#f-status.seg button:focus-visible{outline-offset:-2px}
-.opportunities-panel #f-prio,.opportunities-panel #f-q{width:100%;max-width:none!important;min-width:0;min-height:42px;margin:0;border-radius:13px}
-.opportunities-panel #f-q{grid-column:1/-1}
-@media(max-width:620px){
-  .opportunities-panel .toolbar{grid-template-columns:minmax(0,1fr)}
-  #f-status.seg{grid-template-columns:repeat(3,minmax(0,1fr))}
-  #f-status.seg button{min-height:34px;font-size:12px}
-}
