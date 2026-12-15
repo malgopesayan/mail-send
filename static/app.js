@@ -48,6 +48,7 @@ async function busy(btn, fn){ if(btn.disabled) return; const h=btn.innerHTML; bt
 let auth = null, bootGeneration = 0;
 const initialStats=$('#stats').innerHTML, initialJobs=$('#jobs').innerHTML;
 function lockWorkspace(){
+  if(typeof closePriority==='function' && document.getElementById('priority-trigger')?.getAttribute('aria-expanded')==='true') closePriority();
   const app=$('#app'); app.inert=true; app.setAttribute('aria-busy','true');
 }
 function unlockWorkspace(){
@@ -207,11 +208,73 @@ function renderJobs(){
 $('#stats').onclick = e => {
   const b=e.target.closest('[data-kpi]'); if(!b) return;
   filt.s=b.dataset.kpi==='high'?'all':b.dataset.kpi; filt.p=b.dataset.kpi==='high'?'High':''; filt.q=''; filt.page=1;
-  $('#f-prio').value=filt.p; $('#f-q').value=''; $$('#f-status button').forEach(x=>x.classList.toggle('on',x.dataset.s===filt.s)); renderJobs();
+  $('#f-prio').value=filt.p; syncPriorityMenu(); $('#f-q').value=''; $$('#f-status button').forEach(x=>x.classList.toggle('on',x.dataset.s===filt.s)); renderJobs();
   $('#stats [data-kpi="'+b.dataset.kpi+'"]')?.focus({preventScroll:true});
 };
 $('#f-status').onclick = e => { const b=e.target.closest('button'); if(!b) return; filt.s=b.dataset.s; filt.page=1; $$('#f-status button').forEach(x=>x.classList.toggle('on',x===b)); renderJobs(); };
-$('#f-prio').onchange = e => { filt.p=e.target.value; filt.page=1; renderJobs(); };
+$('#f-prio').onchange = e => { filt.p=e.target.value; filt.page=1; syncPriorityMenu(); renderJobs(); };
+/* Accessible glass dropdown. The native select remains the filter's value source. */
+const prioritySelect=$('#f-prio'), priorityWrap=$('#priority-glass'),
+      priorityTrigger=$('#priority-trigger'), priorityMenu=$('#priority-menu');
+const priorityOptions=[...priorityMenu.querySelectorAll('[role=option]')];
+const priorityPopover=typeof priorityMenu.showPopover==='function';
+if(!priorityPopover) priorityMenu.removeAttribute('popover');
+function syncPriorityMenu(){
+  const value=prioritySelect.value;
+  const label=prioritySelect.selectedOptions[0]?.textContent||'Any priority';
+  $('#priority-label').textContent=label;
+  priorityTrigger.setAttribute('aria-label','Priority: '+label);
+  priorityOptions.forEach(b=>b.setAttribute('aria-selected',String(b.dataset.value===value)));
+}
+function priorityOpen(){ return priorityTrigger.getAttribute('aria-expanded')==='true'; }
+function closePriority(restoreFocus=false){
+  if(!priorityOpen()) return;
+  priorityTrigger.setAttribute('aria-expanded','false');
+  if(priorityPopover && priorityMenu.matches(':popover-open')) priorityMenu.hidePopover();
+  priorityMenu.hidden=true;
+  if(restoreFocus && !$('#app').hidden && !$('#app').inert) priorityTrigger.focus();
+}
+function openPriority(last=false){
+  if($('#app').hidden || $('#app').inert) return;
+  syncPriorityMenu();
+  const rect=priorityTrigger.getBoundingClientRect();
+  priorityMenu.style.width=Math.min(Math.max(rect.width,148),innerWidth-16)+'px';
+  priorityMenu.style.left=Math.max(8,Math.min(rect.left,innerWidth-parseFloat(priorityMenu.style.width)-8))+'px';
+  priorityMenu.style.top=(rect.bottom+6)+'px';
+  priorityMenu.hidden=false;
+  if(priorityPopover) priorityMenu.showPopover();
+  const height=priorityMenu.getBoundingClientRect().height;
+  priorityMenu.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-height-8))+'px';
+  if(rect.bottom+6+height>innerHeight-8 && rect.top-height-6>=8) priorityMenu.style.top=(rect.top-height-6)+'px';
+  priorityTrigger.setAttribute('aria-expanded','true');
+  (last?priorityOptions.at(-1):priorityOptions.find(b=>b.dataset.value===prioritySelect.value)||priorityOptions[0]).focus();
+}
+priorityTrigger.onclick=()=>priorityOpen()?closePriority(true):openPriority();
+priorityTrigger.onkeydown=e=>{
+  if(['ArrowDown','ArrowUp'].includes(e.key)){
+    e.preventDefault(); if(!priorityOpen()) openPriority(e.key==='ArrowUp');
+  }
+};
+priorityMenu.addEventListener('click',e=>{
+  const b=e.target.closest('[role=option]'); if(!b || !priorityOpen()) return;
+  prioritySelect.value=b.dataset.value;
+  prioritySelect.dispatchEvent(new Event('change',{bubbles:true}));
+  closePriority(true);
+});
+priorityMenu.addEventListener('keydown',e=>{
+  const index=priorityOptions.indexOf(document.activeElement);
+  if(e.key==='Escape'){e.preventDefault();closePriority(true);}
+  else if(e.key==='Tab'){closePriority(true);}
+  else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+    e.preventDefault();
+    const next=e.key==='Home'?0:e.key==='End'?priorityOptions.length-1:(index+(e.key==='ArrowDown'?1:-1)+priorityOptions.length)%priorityOptions.length;
+    priorityOptions[next].focus();
+  }
+});
+document.addEventListener('pointerdown',e=>{if(priorityOpen()&&!priorityWrap.contains(e.target)&&!priorityMenu.contains(e.target)) closePriority();});
+window.addEventListener('resize',()=>closePriority());
+document.addEventListener('scroll',e=>{if(!priorityMenu.contains(e.target))closePriority();},true);
+prioritySelect.hidden=true; priorityWrap.hidden=false; syncPriorityMenu();
 $('#f-q').oninput = e => { filt.q=e.target.value; filt.page=1; renderJobs(); };
 $('#pager').onclick = e => { const b=e.target.closest('[data-pg]'); if(b){ filt.page+=+b.dataset.pg; renderJobs(); } };
 $('#jobs').onclick = async e => {
