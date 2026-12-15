@@ -13,7 +13,6 @@ const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 300000;
 /* ---------- theme + logo ---------- */
 const SUN = '<svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.500 17.500L19 19M5 19l1.5-1.5M17.500 6.500L19 5"/></svg>';
 const MOON = '<svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></svg>';
-let themeChanging = false;
 const themeRoot = document.documentElement;
 function applyTheme(theme){
   themeRoot.dataset.theme = theme;
@@ -24,33 +23,9 @@ function applyTheme(theme){
     b.title = b.getAttribute('aria-label');
   });
 }
-async function switchTheme(){
-  if(themeChanging) return;
-  const theme = themeRoot.dataset.theme==='dark'?'light':'dark';
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches){
-    applyTheme(theme); return;
-  }
-  themeChanging=true;
-  try{
-    if(typeof document.startViewTransition==='function'){
-      themeRoot.classList.add('theme-blend');
-      const transition=document.startViewTransition(()=>applyTheme(theme));
-      // A hidden tab or another transition may skip the animation.
-      await transition.finished;
-    }else{
-      // Older browsers smoothly interpolate live text, borders and solid
-      // surface colors, with no directional animation or screen fade-out.
-      themeRoot.classList.add('theme-color-fallback');
-      void themeRoot.offsetWidth;
-      applyTheme(theme);
-      await new Promise(resolve=>setTimeout(resolve,650));
-    }
-  }catch(e){
-    if(themeRoot.dataset.theme!==theme) applyTheme(theme);
-  }finally{
-    themeRoot.classList.remove('theme-blend','theme-color-fallback');
-    themeChanging=false;
-  }
+function switchTheme(){
+  // The CSS palette interpolates directly. No snapshots, masks or screen animations.
+  applyTheme(themeRoot.dataset.theme==='dark'?'light':'dark');
 }
 $$('[data-theme-toggle]').forEach(b=>{
   b.innerHTML=SUN+MOON;
