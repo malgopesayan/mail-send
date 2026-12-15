@@ -68,10 +68,12 @@ async function api(path, opt={}) {
   const h = {'Authorization':'Bearer '+await u.getIdToken(), ...(opt.headers||{})};
   let body = opt.body;
   if (body && !(body instanceof FormData) && typeof body !== 'string') { body = JSON.stringify(body); h['Content-Type']='application/json'; }
-  const r = await fetch(path, {...opt, headers:h, body});
+  const {onResponse, ...requestOptions} = opt;
+  const r = await fetch(path, {...requestOptions, headers:h, body});
   if (r.status === 401 && !(await r.clone().json().catch(()=>({}))).detail?.needs_gmail) { auth.signOut(); throw new Error('Session expired'); }
   const data = await r.json().catch(()=>({}));
   if (!r.ok) { const d = data.detail; const e = new Error(typeof d==='string' ? d : (d?.message || JSON.stringify(d) || r.statusText)); e.status=r.status; e.detail=d; throw e; }
+  if(onResponse) onResponse(r);
   return data;
 }
 
@@ -79,7 +81,9 @@ async function boot(user){
   const generation=++bootGeneration;
   const current=()=>generation===bootGeneration && auth?.currentUser?.uid===user.uid;
   // Request primary dashboard data in parallel with profile/settings.
-  const jobsRequest=api('/api/jobs').then(rows=>({rows}),error=>({error}));
+  let initialJobsRevision=null;
+  const jobsRequest=api('/api/jobs',{onResponse:r=>{initialJobsRevision=r.headers.get('X-Jobs-Revision');}})
+    .then(rows=>({rows}),error=>({error}));
   let me;
   try { me = await api('/api/me'); }
   catch(e){ if(current()){ hideStartup(); $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); } return; }
@@ -93,7 +97,14 @@ async function boot(user){
   if (q.get('gmail')) { show('settings'); q.get('gmail')==='connected' ? toast('Gmail connected 🎉','good') : toast('Gmail connection failed: '+(q.get('msg')||'unknown'),'bad'); history.replaceState({},'','/'); }
   const primary=await jobsRequest;
   if(!current()) return;
-  if(Array.isArray(primary.rows)){ JOBS=primary.rows; renderJobs(); }
+  if(Array.isArray(primary.rows)){
+    JOBS=primary.rows; renderJobs();
+    if(initialJobsRevision){
+      jobsRevision=initialJobsRevision;
+      dashboardSyncDay=dashboardDay();
+      dashboardFullAt=Date.now();
+    }
+  }
   else { toast(primary.error?.message||'Could not load applications','bad'); renderJobs(); }
   // Let the primary dashboard paint before fetching secondary data.
   // Run history and schedules are fetched when their tabs are opened.
