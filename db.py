@@ -118,7 +118,9 @@ def get_user(uid: str) -> dict:
 def ensure_user(uid: str, claims: dict) -> dict:
     ref = fs().collection("users").document(uid)
     snap = ref.get()
-    if not snap.exists:
+    if snap.exists:
+        return _deep_merge(USER_DEFAULTS, snap.to_dict() or {})
+    else:
         ref.set({
             "email": claims.get("email", ""),
             "name": claims.get("name", ""),
