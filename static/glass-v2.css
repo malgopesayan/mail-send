@@ -223,3 +223,27 @@ input[type=email],input[type=tel],input[type=search],textarea,select{
     scrollbar-color:auto;
   }
 }
+
+/* Theme switch: a circular reveal expands from the theme button.
+   Keep snapshots opaque and avoid the default ghosted crossfade. */
+@keyframes theme-circle-reveal{
+  from{clip-path:circle(0px at var(--theme-x) var(--theme-y))}
+  to{clip-path:circle(var(--theme-radius) at var(--theme-x) var(--theme-y))}
+}
+:root.theme-reveal::view-transition-group(root){
+  animation-duration:520ms;
+  animation-timing-function:cubic-bezier(.22,1,.36,1);
+}
+:root.theme-reveal::view-transition-image-pair(root){isolation:isolate}
+:root.theme-reveal::view-transition-old(root){
+  animation:none;mix-blend-mode:normal;z-index:1;
+}
+:root.theme-reveal::view-transition-new(root){
+  animation:theme-circle-reveal 520ms cubic-bezier(.22,1,.36,1) both;
+  mix-blend-mode:normal;z-index:2;
+}
+@media(prefers-reduced-motion:reduce){
+  :root.theme-reveal::view-transition-group(root),
+  :root.theme-reveal::view-transition-old(root),
+  :root.theme-reveal::view-transition-new(root){animation:none!important;clip-path:none!important}
+}
