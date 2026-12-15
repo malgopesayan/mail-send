@@ -139,8 +139,10 @@ def _render(resume, cand, size, margin, two_page=False, split_at=None):
 
     def section(title):
         story.append(Paragraph(title, heading))
-        story.append(HRFlowable(width="100%", thickness=.55, color=colors.black,
-                                spaceBefore=0, spaceAfter=3, keepWithNext=True))
+        rule = HRFlowable(width="100%", thickness=.55, color=colors.black,
+                          spaceBefore=0, spaceAfter=3)
+        rule.keepWithNext = True
+        story.append(rule)
 
     def p(value, style=base, bullet_text=None):
         return Paragraph(_txt(value), style, bulletText=bullet_text)
