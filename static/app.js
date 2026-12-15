@@ -13,9 +13,61 @@ const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 300000;
 /* ---------- theme + logo ---------- */
 const SUN = '<svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.500 17.500L19 19M5 19l1.5-1.5M17.500 6.500L19 5"/></svg>';
 const MOON = '<svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></svg>';
-$$('[data-theme-toggle]').forEach(b => { b.innerHTML = SUN + MOON; b.onclick = () => {
-  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = t; try { localStorage.setItem('jm-theme', t); } catch(e){} }; });
+let themeChanging = false;
+const themeRoot = document.documentElement;
+function applyTheme(theme){
+  themeRoot.dataset.theme = theme;
+  try { localStorage.setItem('jm-theme', theme); } catch(e){}
+  $('[data-theme-toggle]').forEach(b=>{
+    b.setAttribute('aria-label', theme==='dark'?'Switch to light mode':'Switch to dark mode');
+    b.setAttribute('aria-pressed', String(theme==='dark'));
+    b.title = b.getAttribute('aria-label');
+  });
+}
+async function switchTheme(button, event){
+  if(themeChanging) return;
+  const theme = themeRoot.dataset.theme==='dark'?'light':'dark';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){
+    applyTheme(theme); return;
+  }
+  themeChanging=true;
+  try{
+    if(typeof document.startViewTransition==='function'){
+      const rect=button.getBoundingClientRect();
+      const x=event.detail>0?event.clientX:rect.left+rect.width/2;
+      const y=event.detail>0?event.clientY:rect.top+rect.height/2;
+      const radius=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)))+2;
+      themeRoot.style.setProperty('--theme-x',x+'px');
+      themeRoot.style.setProperty('--theme-y',y+'px');
+      themeRoot.style.setProperty('--theme-radius',radius+'px');
+      themeRoot.classList.add('theme-reveal');
+      const transition=document.startViewTransition(()=>applyTheme(theme));
+      // A hidden tab or another transition may skip the animation.
+      await transition.finished;
+    }else{
+      applyTheme(theme);
+      if(typeof document.body.animate==='function'){
+        const animation=document.body.animate([{opacity:.72},{opacity:1}],
+          {duration:240,easing:'ease-out'});
+        await animation.finished;
+      }
+    }
+  }catch(e){
+    if(themeRoot.dataset.theme!==theme) applyTheme(theme);
+  }finally{
+    themeRoot.classList.remove('theme-reveal');
+    ['--theme-x','--theme-y','--theme-radius'].forEach(p=>themeRoot.style.removeProperty(p));
+    themeChanging=false;
+  }
+}
+$('[data-theme-toggle]').forEach(b=>{
+  b.innerHTML=SUN+MOON;
+  b.onclick=e=>switchTheme(b,e);
+  const dark=themeRoot.dataset.theme==='dark';
+  b.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
+  b.setAttribute('aria-pressed',String(dark));
+  b.title=b.getAttribute('aria-label');
+});
 $$('[data-logo]').forEach(l => l.append($('#logo-t').content.cloneNode(true)));
 (() => { const img = new Image();            // your own static/logo.png|svg replaces the drawn mark
   img.onload = () => $$('[data-logo] .face').forEach(f => { const i = new Image(); i.src = '/logo'; i.alt = ''; f.replaceChildren(i); });
