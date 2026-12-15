@@ -241,7 +241,7 @@ def verify(data: dict, source_text: str, missing: list[str] | None = None) -> tu
         if role and not _in_source(role, src):
             removed.append(f"job title not found in your resume: {role}")
             role = ""
-        if dates and not _numbers_ok(dates, numbers):
+        if dates and not _in_source(dates, src):
             removed.append(f"dates not found in your resume: {dates}")
             dates = ""
         bullets = [b for b in (checked(x, "bullet") for x in rows(e.get("bullets"))[:8]) if b]
