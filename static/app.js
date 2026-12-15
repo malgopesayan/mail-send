@@ -24,7 +24,7 @@ function applyTheme(theme){
     b.title = b.getAttribute('aria-label');
   });
 }
-async function switchTheme(button, event){
+async function switchTheme(){
   if(themeChanging) return;
   const theme = themeRoot.dataset.theme==='dark'?'light':'dark';
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -33,36 +33,28 @@ async function switchTheme(button, event){
   themeChanging=true;
   try{
     if(typeof document.startViewTransition==='function'){
-      const rect=button.getBoundingClientRect();
-      const x=event.detail>0?event.clientX:rect.left+rect.width/2;
-      const y=event.detail>0?event.clientY:rect.top+rect.height/2;
-      const radius=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)))+2;
-      themeRoot.style.setProperty('--theme-x',x+'px');
-      themeRoot.style.setProperty('--theme-y',y+'px');
-      themeRoot.style.setProperty('--theme-radius',radius+'px');
-      themeRoot.classList.add('theme-reveal');
+      themeRoot.classList.add('theme-blend');
       const transition=document.startViewTransition(()=>applyTheme(theme));
       // A hidden tab or another transition may skip the animation.
       await transition.finished;
     }else{
+      // Older browsers smoothly interpolate live text, borders and solid
+      // surface colors, with no directional animation or screen fade-out.
+      themeRoot.classList.add('theme-color-fallback');
+      void themeRoot.offsetWidth;
       applyTheme(theme);
-      if(typeof document.body.animate==='function'){
-        const animation=document.body.animate([{opacity:.72},{opacity:1}],
-          {duration:240,easing:'ease-out'});
-        await animation.finished;
-      }
+      await new Promise(resolve=>setTimeout(resolve,650));
     }
   }catch(e){
     if(themeRoot.dataset.theme!==theme) applyTheme(theme);
   }finally{
-    themeRoot.classList.remove('theme-reveal');
-    ['--theme-x','--theme-y','--theme-radius'].forEach(p=>themeRoot.style.removeProperty(p));
+    themeRoot.classList.remove('theme-blend','theme-color-fallback');
     themeChanging=false;
   }
 }
 $$('[data-theme-toggle]').forEach(b=>{
   b.innerHTML=SUN+MOON;
-  b.onclick=e=>switchTheme(b,e);
+  b.onclick=()=>switchTheme();
   const dark=themeRoot.dataset.theme==='dark';
   b.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
   b.setAttribute('aria-pressed',String(dark));
