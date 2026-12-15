@@ -196,7 +196,7 @@ function renderJobs(){
 $('#stats').onclick = e => {
   const b=e.target.closest('[data-kpi]'); if(!b) return;
   filt.s=b.dataset.kpi==='high'?'all':b.dataset.kpi; filt.p=b.dataset.kpi==='high'?'High':''; filt.q=''; filt.page=1;
-  $('#f-prio').value=filt.p; $('#f-q').value=''; $('#f-status button').forEach(x=>x.classList.toggle('on',x.dataset.s===filt.s)); renderJobs();
+  $('#f-prio').value=filt.p; $('#f-q').value=''; $$('#f-status button').forEach(x=>x.classList.toggle('on',x.dataset.s===filt.s)); renderJobs();
   $('#stats [data-kpi="'+b.dataset.kpi+'"]')?.focus({preventScroll:true});
 };
 $('#f-status').onclick = e => { const b=e.target.closest('button'); if(!b) return; filt.s=b.dataset.s; filt.page=1; $$('#f-status button').forEach(x=>x.classList.toggle('on',x===b)); renderJobs(); };
