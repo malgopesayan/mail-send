@@ -327,18 +327,17 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="/static/glass-v2.css?v=11">
+<link rel="stylesheet" href="/static/glass-v2.css?v=12">
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="/config.js"></script>
-<script defer src="/static/app.js?v=13"></script>
+<script defer src="/static/app.js?v=14"></script>
 <script defer src="/static/features.js?v=3"></script>
 <script defer src="/static/naukri.js?v=9"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <div id="progress" hidden></div>
-<div id="startup" role="status" aria-live="polite"><strong>Job Mailer</strong><span>Loading your workspace…</span></div>
 
 <template id="logo-t">
   <span class="ring"></span><span class="face">
@@ -370,7 +369,7 @@ a.btn{text-decoration:none;color:var(--text)}
 </section>
 
 <!-- ============ APP ============ -->
-<div id="app" hidden>
+<div id="app" inert aria-busy="true">
 <div class="shell">
 <aside class="side glass">
   <div class="brand"><span class="logo" data-logo></span><span class="name">Job Mailer</span></div>
@@ -415,7 +414,7 @@ a.btn{text-decoration:none;color:var(--text)}
     </div>
   </div>
 
-  <div class="kpi-heading"><h2>Application overview</h2><span class="sub">Select a card to filter jobs</span></div><div class="stats" id="stats"></div>
+  <div class="kpi-heading"><h2>Application overview</h2><span class="sub">Select a card to filter jobs</span></div><div class="stats" id="stats"><div class="stat glass" style="--tone:var(--a1)"><div class="l">Total jobs</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--green)"><div class="l">Sent today</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--a2)"><div class="l">Ready to send</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--warn)"><div class="l">Held for review</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--green)"><div class="l">Total sent</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--hot)"><div class="l">High priority</div><div class="v">—</div></div><div class="stat glass" style="--tone:var(--a1)"><div class="l">Avg match</div><div class="v">—</div></div></div>
 
   <div class="actions">
     <button class="btn primary" id="a-send" data-run="send_only">Send all unsent</button>
@@ -440,7 +439,7 @@ a.btn{text-decoration:none;color:var(--text)}
     </div>
     <div class="tw"><table>
       <thead><tr><th>Company / Role</th><th class="hide-m">Recruiter</th><th>Match</th><th class="hide-m">Priority</th><th>Status</th><th></th></tr></thead>
-      <tbody id="jobs"></tbody>
+      <tbody id="jobs"><tr><td colspan="6"><div class="empty">—</div></td></tr></tbody>
     </table></div>
     <div class="pager" id="pager"></div>
   </div>
