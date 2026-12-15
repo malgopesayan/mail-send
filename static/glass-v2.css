@@ -224,26 +224,36 @@ input[type=email],input[type=tel],input[type=search],textarea,select{
   }
 }
 
-/* Theme switch: a circular reveal expands from the theme button.
-   Keep snapshots opaque and avoid the default ghosted crossfade. */
-@keyframes theme-circle-reveal{
-  from{clip-path:circle(0px at var(--theme-x) var(--theme-y))}
-  to{clip-path:circle(var(--theme-radius) at var(--theme-x) var(--theme-y))}
+/* Whole-screen theme color blend. Both snapshots stay aligned: the new
+   palette gradually replaces the old one without movement or clipping. */
+@keyframes theme-color-blend{
+  from{opacity:0}
+  to{opacity:1}
 }
-:root.theme-reveal::view-transition-group(root){
-  animation-duration:520ms;
-  animation-timing-function:cubic-bezier(.22,1,.36,1);
+:root.theme-blend::view-transition-group(root){
+  animation-duration:650ms;
+  animation-timing-function:ease-in-out;
 }
-:root.theme-reveal::view-transition-image-pair(root){isolation:isolate}
-:root.theme-reveal::view-transition-old(root){
-  animation:none;mix-blend-mode:normal;z-index:1;
+:root.theme-blend::view-transition-image-pair(root){isolation:isolate}
+:root.theme-blend::view-transition-old(root){
+  animation:none;opacity:1;mix-blend-mode:normal;z-index:1;
 }
-:root.theme-reveal::view-transition-new(root){
-  animation:theme-circle-reveal 520ms cubic-bezier(.22,1,.36,1) both;
+:root.theme-blend::view-transition-new(root){
+  animation:theme-color-blend 650ms ease-in-out both;
   mix-blend-mode:normal;z-index:2;
 }
+/* Live color interpolation for browsers without the View Transition API.
+   Gradient images may change immediately in these older browsers. */
+:root.theme-color-fallback,
+:root.theme-color-fallback *,
+:root.theme-color-fallback *::before,
+:root.theme-color-fallback *::after{
+  transition-property:color,background-color,border-color,box-shadow,fill,stroke,outline-color;
+  transition-duration:650ms;
+  transition-timing-function:ease-in-out;
+}
 @media(prefers-reduced-motion:reduce){
-  :root.theme-reveal::view-transition-group(root),
-  :root.theme-reveal::view-transition-old(root),
-  :root.theme-reveal::view-transition-new(root){animation:none!important;clip-path:none!important}
+  :root.theme-blend::view-transition-group(root),
+  :root.theme-blend::view-transition-old(root),
+  :root.theme-blend::view-transition-new(root){animation:none!important}
 }
