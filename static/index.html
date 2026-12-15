@@ -327,7 +327,41 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="/static/glass-v2.css?v=13">
+<link rel="stylesheet" href="/static/glass-v2.css?v=14">
+<style id="application-filter-v14">
+/* Dedicated filter component: independent of legacy segmented control rules.
+   Keep these critical styles in the HTML so a cached external CSS cannot undo them. */
+#app .opportunities-panel .ph{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#app .opportunities-panel .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;width:100%}
+#app #f-status.application-status-filter{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;
+  flex:1 1 400px;max-width:620px;min-width:0;box-sizing:border-box;
+  padding:4px;border:1px solid var(--edge2);border-radius:15px;
+  background:var(--field);overflow:hidden;
+}
+#app #f-status.application-status-filter>button{
+  appearance:none;display:flex;align-items:center;justify-content:center;
+  min-width:0;min-height:34px;padding:7px 4px;border:1px solid transparent;
+  border-radius:10px;background:transparent;color:var(--muted);
+  font:600 12px/1.25 Manrope,system-ui,sans-serif;white-space:nowrap;
+  cursor:pointer;transition:color .18s,background-color .18s,box-shadow .18s;
+}
+#app #f-status.application-status-filter>button.on{
+  border-radius:10px;background:var(--accent-gradient,linear-gradient(115deg,var(--a1),var(--a2)));
+  color:var(--on-accent);font-weight:700;box-shadow:0 2px 6px var(--edge2);
+}
+#app #f-status.application-status-filter>button:not(.on):hover{background:var(--glass2);color:var(--text)}
+#app #f-status.application-status-filter>button:focus-visible{outline-offset:-2px}
+#app .opportunities-panel #f-prio{flex:0 1 160px;width:160px;min-width:125px}
+#app .opportunities-panel #f-prio,#app .opportunities-panel #f-q{
+  box-sizing:border-box;height:44px;min-height:44px;border-radius:13px;margin:0;
+}
+#app .opportunities-panel #f-q{width:100%;max-width:none;grid-column:1/-1}
+@media(max-width:620px){
+  #app #f-status.application-status-filter{grid-template-columns:repeat(3,minmax(0,1fr));flex:1 1 100%;max-width:none}
+  #app .opportunities-panel #f-prio{flex:1 1 100%;width:100%}
+}
+</style>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="/config.js"></script>
@@ -432,10 +466,10 @@ a.btn{text-decoration:none;color:var(--text)}
   <div class="panel opportunities-panel">
     <div class="ph"><div class="opp-title"><div class="mini-label">YOUR PIPELINE</div><h2>Applications</h2></div>
       <div class="toolbar">
-        <div class="seg" id="f-status"><button data-s="all" class="on">All</button><button data-s="Not Sent">Not sent</button><button data-s="held">Held</button><button data-s="Sent">Sent</button><button data-s="today">Today</button><button data-s="ready">Ready</button></div>
+        <div class="application-status-filter" id="f-status" role="group" aria-label="Application status"><button data-s="all" class="on">All</button><button data-s="Not Sent">Not sent</button><button data-s="held">Held</button><button data-s="Sent">Sent</button><button data-s="today">Today</button><button data-s="ready">Ready</button></div>
         <select id="f-prio" aria-label="Priority"><option value="">Any priority</option><option>High</option><option>Medium</option><option>Low</option></select>
       </div>
-      <input type="search" id="f-q" placeholder="Search company, role, recruiter…" style="max-width:280px">
+      <input type="search" id="f-q" placeholder="Search company, role, recruiter…" aria-label="Search applications">
     </div>
     <div class="tw"><table>
       <thead><tr><th>Company / Role</th><th class="hide-m">Recruiter</th><th>Match</th><th class="hide-m">Priority</th><th>Status</th><th></th></tr></thead>
