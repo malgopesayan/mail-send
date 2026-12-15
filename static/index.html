@@ -11,7 +11,9 @@ if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches
 document.documentElement.dataset.theme=t})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/static/theme.css?v=4">
 <style>
 *{box-sizing:border-box}
@@ -325,11 +327,18 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="/static/glass-v2.css?v=10">
+<link rel="stylesheet" href="/static/glass-v2.css?v=11">
+<script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script defer src="/config.js"></script>
+<script defer src="/static/app.js?v=12"></script>
+<script defer src="/static/features.js?v=3"></script>
+<script defer src="/static/naukri.js?v=9"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <div id="progress" hidden></div>
+<div id="startup" role="status" aria-live="polite"><strong>Job Mailer</strong><span>Loading your workspace…</span></div>
 
 <template id="logo-t">
   <span class="ring"></span><span class="face">
@@ -894,11 +903,6 @@ a.btn{text-decoration:none;color:var(--text)}
 
 <div id="toasts"></div>
 
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="/config.js"></script>
-<script src="/static/app.js?v=11"></script>
-<script src="/static/features.js?v=3"></script>
-<script src="/static/naukri.js?v=8"></script>
+
 </body>
 </html>
