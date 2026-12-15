@@ -18,7 +18,7 @@ const themeRoot = document.documentElement;
 function applyTheme(theme){
   themeRoot.dataset.theme = theme;
   try { localStorage.setItem('jm-theme', theme); } catch(e){}
-  $('[data-theme-toggle]').forEach(b=>{
+  $$('[data-theme-toggle]').forEach(b=>{
     b.setAttribute('aria-label', theme==='dark'?'Switch to light mode':'Switch to dark mode');
     b.setAttribute('aria-pressed', String(theme==='dark'));
     b.title = b.getAttribute('aria-label');
@@ -60,7 +60,7 @@ async function switchTheme(button, event){
     themeChanging=false;
   }
 }
-$('[data-theme-toggle]').forEach(b=>{
+$$('[data-theme-toggle]').forEach(b=>{
   b.innerHTML=SUN+MOON;
   b.onclick=e=>switchTheme(b,e);
   const dark=themeRoot.dataset.theme==='dark';
