@@ -1,7 +1,7 @@
 /* Original navy dark palette and custom periwinkle light palette. */
 :root,[data-theme=dark]{
   color-scheme:dark;
-  --bg:#070B17; --bg2:#0C1326; --glass:rgba(22,31,58,.55); --glass2:rgba(40,52,92,.38); --solid:#111A33;
+  --bg:#070B17; --bg2:#0C1326; --glass:rgba(22,31,58,.46); --glass2:rgba(40,52,92,.24); --solid:#111A33;
   --edge:rgba(166,184,255,.16); --edge2:rgba(166,184,255,.30); --shine:rgba(255,255,255,.10);
   --text:#ECF0FF; --muted:#98A3C7; --field:rgba(5,9,22,.55);
   --a1:#7C7CFF; --a2:#2FD9C5; --hot:#FF7A66; --warn:#FFC25C; --green:#3DDC97; --red:#FF6B81;
@@ -10,14 +10,14 @@
 }
 [data-theme=light]{
   color-scheme:light;
-  --bg:#EDE8F5; --bg2:#ADBBDA; --glass:rgba(250,248,255,.76); --glass2:rgba(61,82,160,.075); --solid:#F7F5FC;
+  --bg:#EDE8F5; --bg2:#ADBBDA; --glass:rgba(250,248,255,.46); --glass2:rgba(237,232,245,.28); --solid:#F7F5FC;
   --edge:rgba(61,82,160,.17); --edge2:rgba(61,82,160,.29); --shine:rgba(255,255,255,.82);
-  --text:#202C52; --muted:#4A5B82; --field:rgba(255,255,255,.67);
+  --text:#202C52; --muted:#4A5B82; --field:rgba(255,255,255,.44);
   --a1:#3D52A0; --a2:#3D52A0; --hot:#A34054; --warn:#84510A; --green:#176B4B; --red:#A12C48;
   --on-accent:#FFFFFF; --shadow:0 14px 38px rgba(61,82,160,.15);
   --b1:#7091E6; --b2:#ADBBDA; --b3:#8697C4; --blob:.48;
   --accent-gradient:linear-gradient(120deg,#3D52A0,#4D65B6);
-  --surface-gradient:linear-gradient(150deg,rgba(255,255,255,.50),transparent 70%),var(--glass);
+  --surface-gradient:linear-gradient(150deg,rgba(255,255,255,.23),transparent 70%),var(--glass);
   --hero-gradient:linear-gradient(115deg,rgba(112,145,230,.28),rgba(173,187,218,.38) 55%,rgba(237,232,245,.78));
   --page-gradient:radial-gradient(ellipse at 93% 3%,rgba(112,145,230,.38),transparent 49%),radial-gradient(ellipse at 4% 90%,rgba(134,151,196,.28),transparent 58%),linear-gradient(145deg,#EDE8F5 12%,#EDE8F5 45%,#ADBBDA);
   --active-bg:linear-gradient(110deg,rgba(112,145,230,.25),rgba(134,151,196,.16));
@@ -25,4 +25,18 @@
   --hover-bg:rgba(61,82,160,.065); --overlay:rgba(32,44,82,.38);
   --console-bg:#E5E8F6; --console-text:#26355C; --console-time:#52638A;
   --success-bg:rgba(23,107,75,.08); --warning-bg:rgba(132,81,10,.08); --danger-bg:rgba(161,44,72,.08);
+}
+
+/* Glass opacity and scrollbar tokens; keep the original navy and lavender hues. */
+:root,[data-theme=dark]{
+  --glass-float:rgba(17,26,51,.78);
+  --glass-highlight:rgba(166,184,255,.09);
+  --glass-overlay:rgba(5,10,25,.48);
+  --scroll-thumb:#667599; --scroll-hover:#A6A4FF; --scroll-track:rgba(12,19,38,.24);
+}
+[data-theme=light]{
+  --glass-float:rgba(247,245,252,.82);
+  --glass-highlight:rgba(255,255,255,.32);
+  --glass-overlay:rgba(32,44,82,.32);
+  --scroll-thumb:#8697C4; --scroll-hover:#3D52A0; --scroll-track:rgba(61,82,160,.06);
 }
