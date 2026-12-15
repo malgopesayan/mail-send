@@ -309,7 +309,12 @@ input[type=email],input[type=tel],input[type=search],textarea,select{
 
 /* Paint the actual content immediately, not a staggered entrance. */
 .view.on>*,.login-card,.feat div{animation:none!important}
-#startup{position:fixed;inset:0;display:grid;place-content:center;gap:6px;text-align:center;color:var(--muted);font-size:13px}
-#startup strong{font:700 24px system-ui,sans-serif;color:var(--text)}
 /* Avoid continuously repainting very large blurred background layers. */
 .aurora i{animation:none;will-change:auto}
+
+/* Render a non-sensitive dashboard shell before Firebase restores the session.
+   Only its real controls become interactive after authenticated data arrives. */
+#app[aria-busy=true] .stat{cursor:default}
+#app[aria-busy=true] .stat .v{color:var(--muted)}
+#app[aria-busy=true] #jobs td{height:54px}
+#app[aria-busy=true] .avatar{visibility:hidden}
