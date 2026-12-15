@@ -306,3 +306,10 @@ input[type=email],input[type=tel],input[type=search],textarea,select{
 @media(max-width:900px){:root:not([data-theme=light]) nav.tabs button.on,:root[data-theme=light] nav.tabs button.on{box-shadow:inset 0 -2px 0 var(--a1)}}
 }
 @media(prefers-reduced-motion:reduce){:root{transition:none!important}}
+
+/* Paint the actual content immediately, not a staggered entrance. */
+.view.on>*,.login-card,.feat div{animation:none!important}
+#startup{position:fixed;inset:0;display:grid;place-content:center;gap:6px;text-align:center;color:var(--muted);font-size:13px}
+#startup strong{font:700 24px system-ui,sans-serif;color:var(--text)}
+/* Avoid continuously repainting very large blurred background layers. */
+.aurora i{animation:none;will-change:auto}
