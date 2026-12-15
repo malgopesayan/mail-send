@@ -170,7 +170,10 @@ Return ONLY a JSON object:
  "suggestions": ["honest ways the applicant could improve the application"]
 }"""
     wanted = (f"Title: {job.get('job_title') or ''}\nCompany: {job.get('company') or ''}\n"
+              f"Location: {job.get('location') or ''}\n"
               f"{(job.get('post_text') or '')[:5000]}") if job else "(no particular job: make a general resume)"
+    if job and not str(job.get("post_text") or "").strip():
+        wanted += "\nNo full job description was retained. Tailor to the saved role only; do not infer specific employer requirements or missing keywords."
     return [{"role": "system", "content": system},
             {"role": "user", "content": f"SOURCE RESUME:\n<<<\n{source[:12000]}\n>>>\n\nJOB TEXT:\n<<<\n{wanted}\n>>>"}]
 
@@ -350,6 +353,11 @@ def make(uid: str, user: dict, secrets: dict, job: dict | None, resume_id: str =
     if not model.ready():
         raise ValueError("Add your NVIDIA API key in Settings — resume making uses Nemotron 3 Ultra.")
     target = dict(job or {})
+    saved_text = str(target.get("post_text") or "").strip()
+    description_source = "saved" if saved_text else ("role_details" if job else "general")
+    if job and not saved_text and job_text.strip():
+        target["post_text"] = job_text.strip()[:5000]
+        description_source = "manual"
     if resume_id:
         target["resume_id"] = resume_id
     source_resume = pick(user, target)
@@ -358,8 +366,6 @@ def make(uid: str, user: dict, secrets: dict, job: dict | None, resume_id: str =
     source = text_of(source_resume)
     if len(source.strip()) < 100:
         raise ValueError("Could not read enough text from that resume (use PDF or DOCX, not a scanned image)")
-    if job_text.strip():
-        target["post_text"] = job_text.strip()[:5000]
     source_months = experience_months(source, [])
     messages = build_messages(source, target if job else {})
     if source_months is not None:
@@ -369,7 +375,7 @@ def make(uid: str, user: dict, secrets: dict, job: dict | None, resume_id: str =
     data = ai.parse_json(raw)
     if not isinstance(data, dict) or not data.get("experience") and not data.get("projects") and not data.get("skills"):
         raise RuntimeError("The AI reply was not usable — please try again")
-    absent = missing_keywords(data.get("missing_keywords"), source)
+    absent = missing_keywords(data.get("missing_keywords"), source) if description_source in ("saved", "manual") else []
     resume, removed = verify(data, source, absent)
     cand = dict(user["candidate"])
     cand["location"] = cand.get("location") or contact_location(source)
@@ -377,6 +383,8 @@ def make(uid: str, user: dict, secrets: dict, job: dict | None, resume_id: str =
     page_target = 2 if months is not None and months > 24 else 1
     pdf, resume, page_count, trimmed = render_resume_pdf(resume, cand, page_target)
     layout_notes = []
+    if description_source == "role_details":
+        layout_notes.append("No full job description was saved for this older job. Tailored using saved role, company and location only.")
     if months is None:
         layout_notes.append("Experience dates could not be determined reliably; using one page. Review the source dates.")
     if trimmed:
@@ -391,6 +399,7 @@ def make(uid: str, user: dict, secrets: dict, job: dict | None, resume_id: str =
     return {"name": name, "path": path, "based_on": source_resume["label"], "model": model.model,
             "preview": resume, "removed": removed[:20], "page_count": page_count,
             "page_target": page_target, "experience_months": months, "layout_notes": layout_notes,
+            "description_source": description_source,
             "missing_keywords": absent if job else [],
             "suggestions": [matching.one_line(x, 240) for x in (data.get("suggestions") or [])[:6]
                             if isinstance(x, str)] if isinstance(data.get("suggestions"), (list, type(None))) else [],
