@@ -244,6 +244,17 @@ tbody tr:last-child td{border-bottom:none}
 .ok{color:var(--green)} .bad{color:var(--red)}
 details{border:1px solid var(--edge);border-radius:13px;padding:12px 14px;margin-top:14px}
 summary{cursor:pointer;font-weight:700;color:var(--muted)}
+#fu-panel{padding:0;margin-top:0}
+#fu-panel[hidden]{display:none!important}
+#fu-panel>summary{display:flex;align-items:center;flex-wrap:nowrap;list-style:none;color:inherit}
+#fu-panel>summary::-webkit-details-marker{display:none}
+#fu-panel>summary .fu-heading{font-size:14px;font-weight:600;margin-right:auto}
+#fu-panel>summary .sub{font-weight:400}
+#fu-panel>summary::after{content:"";width:8px;height:8px;flex:none;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:0 3px 4px 3px}
+#fu-panel[open]>summary::after{transform:rotate(225deg);margin-top:4px;margin-bottom:0}
+#fu-panel:not([open])>summary{border-bottom:0}
+#fu-panel:not([open])>summary>.sub{display:none}
+#fu-panel>summary:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 code.uri{display:block;background:var(--field);border:1px solid var(--edge2);padding:8px 10px;border-radius:9px;font:12px 'JetBrains Mono',monospace;word-break:break-all;margin:8px 0}
 .sep{height:1px;background:var(--edge);margin:18px 0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -405,10 +416,10 @@ a.btn{text-decoration:none;color:var(--text)}
     <button class="btn stop" id="a-stop-other" hidden>Stop current run</button>
   </div>
 
-  <div class="panel" id="fu-panel" hidden>
-    <div class="ph"><h2>Follow-ups due</h2><span class="sub">Check each one before it goes. Maximum one per job.</span></div>
+  <details class="panel" id="fu-panel" hidden>
+    <summary class="ph"><span class="fu-heading">Follow-ups due</span><span class="sub">Check each one before it goes. Maximum one per job.</span></summary>
     <div id="fu-rows"></div>
-  </div>
+  </details>
 
   <div class="panel opportunities-panel">
     <div class="ph"><div class="opp-title"><div class="mini-label">YOUR PIPELINE</div><h2>Applications</h2></div>
