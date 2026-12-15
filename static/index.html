@@ -854,8 +854,11 @@ a.btn{text-decoration:none;color:var(--text)}
     </div>
     <details id="j-tbox"><summary>Tailored resume</summary>
       <div class="hint">Written by the resume model using only facts from your resume. Read it before you use it.</div>
-      <label class="f" style="margin-top:10px">Job description (optional — paste it if this job came from a screenshot)</label>
-      <textarea id="j-jd" rows="3" maxlength="5000"></textarea>
+      <div class="hint" id="j-jd-status" style="margin-top:10px"></div>
+      <details id="j-jd-extra" hidden>
+        <summary>Add missing job details (optional)</summary>
+        <textarea id="j-jd" rows="3" maxlength="5000" aria-label="Additional job description" placeholder="Only if the original description is unavailable"></textarea>
+      </details>
       <div class="made" id="j-made"></div>
       <div class="row" style="margin-top:10px">
         <button class="btn sm" id="j-tdl" type="button" hidden>Download</button>
@@ -895,7 +898,7 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="/config.js"></script>
 <script src="/static/app.js?v=7"></script>
-<script src="/static/features.js?v=2"></script>
+<script src="/static/features.js?v=3"></script>
 <script src="/static/naukri.js?v=8"></script>
 </body>
 </html>
