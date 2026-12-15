@@ -1,16 +1,38 @@
 """Deterministic, text-based ATS resume PDF layout (A4, no columns or tables)."""
 import copy
 import io
+import os
 import re
 from datetime import date
 from xml.sax.saxutils import escape
 
 from pypdf import PdfReader
 from reportlab.lib import colors
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable, PageBreak, KeepTogether
+
+# Use an embedded, Times-compatible serif font where available (Render image
+# installs Liberation Serif). Standard PDF fonts are the local fallback.
+def _register_fonts():
+    for root in ("/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/liberation"):
+        paths = [os.path.join(root, "LiberationSerif-" + suffix + ".ttf")
+                 for suffix in ("Regular", "Bold", "Italic", "BoldItalic")]
+        if all(os.path.isfile(p) for p in paths):
+            names = ("ResumeSerif", "ResumeSerif-Bold", "ResumeSerif-Italic", "ResumeSerif-BoldItalic")
+            for name, path in zip(names, paths):
+                pdfmetrics.registerFont(TTFont(name, path))
+            pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1],
+                                          italic=names[2], boldItalic=names[3])
+            return names[:3]
+    return "Times-Roman", "Times-Bold", "Times-Italic"
+
+
+REGULAR, BOLD, ITALIC = _register_fonts()
+
 
 MONTHS = {m: i for i, m in enumerate(
     "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
@@ -111,22 +133,22 @@ def _render(resume, cand, size, margin, two_page=False, split_at=None):
                             topMargin=margin, bottomMargin=margin,
                             title=f"{cand.get('name') or 'Candidate'} - Resume",
                             author=cand.get("name") or "Candidate")
-    base = ParagraphStyle("Body", fontName="Times-Roman", fontSize=size,
+    base = ParagraphStyle("Body", fontName=REGULAR, fontSize=size,
                           leading=size * 1.15, spaceAfter=1.5, textColor=colors.black,
                           allowWidows=0, allowOrphans=0)
-    name = ParagraphStyle("Name", parent=base, fontName="Times-Bold",
+    name = ParagraphStyle("Name", parent=base, fontName=BOLD,
                           fontSize=23, leading=27, alignment=TA_CENTER, spaceAfter=1)
     center = ParagraphStyle("Contact", parent=base, alignment=TA_CENTER,
                             fontSize=max(9, size-.5), leading=size+1, spaceAfter=1)
-    heading = ParagraphStyle("Heading", parent=base, fontName="Times-Bold",
+    heading = ParagraphStyle("Heading", parent=base, fontName=BOLD,
                              fontSize=size+1.4, leading=size+3, spaceBefore=5,
                              spaceAfter=1, keepWithNext=True)
-    role = ParagraphStyle("Role", parent=base, fontName="Times-Italic",
+    role = ParagraphStyle("Role", parent=base, fontName=ITALIC,
                           spaceAfter=1, keepWithNext=True)
-    label = ParagraphStyle("Label", parent=base, fontName="Times-Bold",
+    label = ParagraphStyle("Label", parent=base, fontName=BOLD,
                            spaceBefore=2, spaceAfter=0, keepWithNext=True)
     bullet = ParagraphStyle("Bullet", parent=base, leftIndent=10, firstLineIndent=0,
-                            bulletIndent=1, bulletFontName="Times-Roman", spaceAfter=1.4)
+                            bulletIndent=1, bulletFontName=REGULAR, spaceAfter=1.4)
     story = [Paragraph(_txt(cand.get("name") or "Candidate"), name)]
     if resume.get("headline"):
         story.append(Paragraph(_txt(resume["headline"]), center))
