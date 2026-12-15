@@ -12,7 +12,7 @@ document.documentElement.dataset.theme=t})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=2">
+<link rel="stylesheet" href="/static/theme.css?v=3">
 <style>
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -52,7 +52,7 @@ a{color:var(--a1)}
 /* buttons */
 .btn{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:10px 16px;font-weight:700;font-size:13px;
   border:1px solid var(--edge2);background:var(--glass2);cursor:pointer;white-space:nowrap;transition:transform .18s,box-shadow .18s,border-color .18s,background .18s}
-.btn:hover:not(:disabled){transform:translateY(-2px);border-color:var(--a1);box-shadow:0 8px 22px var(--accent-shadow)}
+.btn:hover:not(:disabled){transform:translateY(-2px);border-color:var(--a1);box-shadow:0 8px 22px rgba(80,90,220,.24)}
 .btn:active:not(:disabled){transform:translateY(0) scale(.98)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.primary{background:linear-gradient(120deg,var(--a1),var(--a2));border-color:transparent;color:var(--on-accent)}
@@ -60,7 +60,7 @@ a{color:var(--a1)}
 .btn.primary:hover:not(:disabled)::after{transform:translateX(120%);transition:transform .7s}
 .btn.danger{color:var(--red)}
 .btn.stop{background:var(--hot);border-color:transparent;color:var(--on-accent);animation:glow 1.5s ease-in-out infinite}
-@keyframes glow{50%{box-shadow:0 0 0 7px var(--danger-bg)}}
+@keyframes glow{50%{box-shadow:0 0 0 7px rgba(255,122,102,.18)}}
 .btn.sm{padding:6px 11px;font-size:12px;border-radius:9px}
 .btn.ghost{background:transparent;border-color:transparent}
 .btn.lg{padding:14px 22px;font-size:14px;border-radius:14px}
@@ -75,7 +75,7 @@ a{color:var(--a1)}
 label.f{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
 input[type=text],input[type=password],input[type=number],input[type=time],input[type=email],input[type=tel],input[type=search],select,textarea{
   width:100%;background:var(--field);border:1px solid var(--edge2);border-radius:11px;padding:10px 12px;outline:none;transition:border-color .2s,box-shadow .2s}
-input:focus,select:focus,textarea:focus{border-color:var(--a1);box-shadow:0 0 0 3px var(--accent-soft)}
+input:focus,select:focus,textarea:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(124,124,255,.2)}
 select option{background:var(--solid)}
 textarea{resize:vertical;min-height:90px;line-height:1.55}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -129,13 +129,13 @@ nav.tabs{display:grid;gap:4px}
 nav.tabs button{display:flex;align-items:center;gap:11px;background:none;border:1px solid transparent;color:var(--muted);padding:11px 12px;border-radius:13px;cursor:pointer;font-weight:600;text-align:left;transition:.2s}
 nav.tabs button svg{width:18px;height:18px;flex:none}
 nav.tabs button:hover{color:var(--text);background:var(--glass2);transform:translateX(3px)}
-nav.tabs button.on{color:var(--text);background:var(--active-bg);border-color:var(--edge2)}
+nav.tabs button.on{color:var(--text);background:linear-gradient(110deg,rgba(124,124,255,.30),rgba(47,217,197,.18));border-color:var(--edge2)}
 .side-foot{margin-top:auto;display:grid;gap:10px}
 .side-foot .row{justify-content:space-between;flex-wrap:nowrap}
 .pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 11.5px 'JetBrains Mono',monospace;padding:8px 12px;border-radius:999px;border:1px solid var(--edge2);background:var(--glass2);white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .dot.run{background:var(--a2);animation:ping 1.2s infinite}
-@keyframes ping{0%{box-shadow:0 0 0 0 var(--accent-shadow)}100%{box-shadow:0 0 0 9px transparent}}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(47,217,197,.7)}100%{box-shadow:0 0 0 9px rgba(47,217,197,0)}}
 .avatar{width:40px;height:40px;border-radius:50%;border:2px solid var(--edge2);cursor:pointer;object-fit:cover;background:var(--glass2)}
 .menu{position:absolute;left:14px;right:14px;bottom:76px;background:var(--solid);border:1px solid var(--edge2);border-radius:14px;padding:9px;box-shadow:var(--shadow);animation:rise .2s}
 .menu .who{padding:6px 8px 10px;border-bottom:1px solid var(--edge);margin-bottom:6px;font-size:12px;color:var(--muted);word-break:break-all}
@@ -274,7 +274,7 @@ code.uri{display:block;background:var(--field);border:1px solid var(--edge2);pad
 .spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
 
 /* assistant */
-#fab{position:fixed;right:22px;bottom:22px;z-index:45;width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--a1),var(--a2));color:var(--on-accent);box-shadow:0 14px 34px var(--accent-shadow);display:flex;align-items:center;justify-content:center;transition:transform .25s}
+#fab{position:fixed;right:22px;bottom:22px;z-index:45;width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--a1),var(--a2));color:var(--on-accent);box-shadow:0 14px 34px rgba(80,90,220,.45);display:flex;align-items:center;justify-content:center;transition:transform .25s}
 #fab:hover{transform:scale(1.08) rotate(-6deg)}
 #fab::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--a2);opacity:0;animation:halo 3s ease-out infinite}
 @keyframes halo{0%{transform:scale(.85);opacity:.8}60%,100%{transform:scale(1.35);opacity:0}}
@@ -325,7 +325,7 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="/static/glass-v2.css?v=5">
+<link rel="stylesheet" href="/static/glass-v2.css?v=6">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
