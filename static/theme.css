@@ -1,21 +1,12 @@
-/* Shared palette: warm plum sunset (dark) and periwinkle lavender (light). */
+/* Original navy dark palette and custom periwinkle light palette. */
 :root,[data-theme=dark]{
   color-scheme:dark;
-  --bg:#1B1931; --bg2:#44174E; --glass:rgba(27,25,49,.76); --glass2:rgba(233,188,185,.085); --solid:#29203B;
-  --edge:rgba(233,188,185,.17); --edge2:rgba(233,188,185,.32); --shine:rgba(255,239,230,.12);
-  --text:#FFF5F2; --muted:#E9BCB9; --field:rgba(27,25,49,.68);
-  --a1:#ED9E59; --a2:#E9BCB9; --hot:#F29B92; --warn:#FFD19A; --green:#99DEB6; --red:#FF9DAA;
-  --on-accent:#1B1931; --shadow:0 14px 38px rgba(18,8,27,.38);
-  --b1:#662249; --b2:#A34054; --b3:#ED9E59; --blob:.42;
-  --accent-gradient:linear-gradient(120deg,#ED9E59,#E9BCB9);
-  --surface-gradient:linear-gradient(150deg,rgba(233,188,185,.075),transparent 70%),var(--glass);
-  --hero-gradient:linear-gradient(115deg,rgba(163,64,84,.38),rgba(102,34,73,.34) 55%,rgba(27,25,49,.78));
-  --page-gradient:radial-gradient(ellipse at 90% 0%,rgba(237,158,89,.23),transparent 46%),radial-gradient(ellipse at 0% 90%,rgba(102,34,73,.7),transparent 65%),linear-gradient(145deg,#1B1931 12%,#44174E 65%,#662249);
-  --active-bg:linear-gradient(110deg,rgba(237,158,89,.19),rgba(163,64,84,.18));
-  --accent-soft:rgba(237,158,89,.18); --accent-shadow:rgba(237,158,89,.24);
-  --hover-bg:rgba(233,188,185,.09); --overlay:rgba(20,12,31,.68);
-  --console-bg:#191729; --console-text:#F4DAD6; --console-time:#C1A2B4;
-  --success-bg:rgba(153,222,182,.09); --warning-bg:rgba(237,158,89,.10); --danger-bg:rgba(255,157,170,.10);
+  --bg:#070B17; --bg2:#0C1326; --glass:rgba(22,31,58,.55); --glass2:rgba(40,52,92,.38); --solid:#111A33;
+  --edge:rgba(166,184,255,.16); --edge2:rgba(166,184,255,.30); --shine:rgba(255,255,255,.10);
+  --text:#ECF0FF; --muted:#98A3C7; --field:rgba(5,9,22,.55);
+  --a1:#7C7CFF; --a2:#2FD9C5; --hot:#FF7A66; --warn:#FFC25C; --green:#3DDC97; --red:#FF6B81;
+  --on-accent:#06101F; --shadow:0 18px 50px rgba(0,0,0,.45);
+  --b1:#3D3BCE; --b2:#0F8F8A; --b3:#B4416B; --blob:.55;
 }
 [data-theme=light]{
   color-scheme:light;
