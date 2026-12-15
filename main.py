@@ -711,7 +711,8 @@ def stop(u: dict = Depends(current_user)):
 def run_status(after: int = 0, u: dict = Depends(current_user)):
     st = pipeline.state_for(u["uid"])
     return {"running": st.running, "steps": st.steps, "mode": st.mode if st.running else "",
-            "stopping": st.running and st.stop.is_set(), "seq": st.seq, "lines": st.since(after)}
+            "stopping": st.running and st.stop.is_set(), "seq": st.seq, "lines": st.since(after),
+            **db.dashboard_revisions(u["uid"])}
 
 
 @app.get("/api/queue")
