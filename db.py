@@ -3,6 +3,7 @@ backend does (firebase-admin bypasses security rules, and firestore.rules
 denies every client). That is what keeps each user's API keys private."""
 import base64
 import json
+import uuid
 from datetime import datetime, timezone
 
 import firebase_admin
@@ -13,6 +14,25 @@ import config
 import crypto
 
 _client = None
+
+# Cheap, per-user change tokens for the live dashboard. This service uses one
+# Uvicorn process; a new process gets a new epoch so clients resync on restart.
+_dashboard_epoch = uuid.uuid4().hex
+_job_revisions: dict[str, str] = {}
+_queue_revisions: dict[str, str] = {}
+
+
+def dashboard_revisions(uid: str) -> dict[str, str]:
+    return {"jobs_revision": _job_revisions.get(uid, _dashboard_epoch),
+            "queue_revision": _queue_revisions.get(uid, _dashboard_epoch)}
+
+
+def _touch_jobs(uid: str) -> None:
+    _job_revisions[uid] = uuid.uuid4().hex
+
+
+def _touch_queue(uid: str) -> None:
+    _queue_revisions[uid] = uuid.uuid4().hex
 
 USER_DEFAULTS = {
     "candidate": {"name": "", "email": "", "phone": "", "linkedin": "", "github": ""},
@@ -111,10 +131,12 @@ def ensure_user(uid: str, claims: dict) -> dict:
 
 def update_user(uid: str, fields: dict) -> None:
     fs().collection("users").document(uid).set(fields, merge=True)
+    _touch_jobs(uid)
 
 
 def clear_user_field(uid: str, field: str, value=None) -> None:
     fs().collection("users").document(uid).set({field: value}, merge=True)
+    _touch_jobs(uid)
 
 
 # -------------------------------------------------------------- secrets ----
@@ -151,6 +173,7 @@ def get_job(uid: str, job_id: str) -> dict | None:
 def add_job(uid: str, row: dict) -> str:
     ref = _jobs(uid).document()
     ref.set({**row, "created_at": now_iso()})
+    _touch_jobs(uid)
     return ref.id
 
 
@@ -164,6 +187,7 @@ def add_jobs(uid: str, rows: list[dict]) -> list[str]:
         batch.set(ref, {**row, "created_at": now_iso()})
         ids.append(ref.id)
     batch.commit()
+    _touch_jobs(uid)
     return ids
 
 
@@ -178,15 +202,18 @@ def split_job(uid: str, job_id: str, rows: list[dict]) -> list[str]:
         batch.set(ref, {**row, "created_at": now_iso()})
         ids.append(ref.id)
     batch.commit()
+    _touch_jobs(uid)
     return ids
 
 
 def update_job(uid: str, job_id: str, fields: dict) -> None:
     _jobs(uid).document(job_id).update(fields)
+    _touch_jobs(uid)
 
 
 def delete_job(uid: str, job_id: str) -> None:
     _jobs(uid).document(job_id).delete()
+    _touch_jobs(uid)
 
 
 # ----------------------------------------------------------------- runs ----
@@ -224,6 +251,7 @@ def queue_add(uid: str, items: dict[str, dict]) -> None:
         for qid, data in pairs[start:start + 400]:
             batch.set(_queue(uid).document(qid), data)
         batch.commit()
+        _touch_queue(uid)
 
 
 def queue_list(uid: str) -> list[dict]:
@@ -242,6 +270,7 @@ def queue_update(uid: str, qid: str, fields: dict) -> None:
 
 def queue_remove(uid: str, qid: str) -> None:
     _queue(uid).document(qid).delete()
+    _touch_queue(uid)
 
 
 def queue_clear(uid: str) -> int:
@@ -251,6 +280,7 @@ def queue_clear(uid: str) -> int:
         for d in docs[start:start + 400]:
             batch.delete(d.reference)
         batch.commit()
+        _touch_queue(uid)
     return len(docs)
 
 
@@ -283,6 +313,8 @@ def get_private(uid: str, name: str) -> dict:
 
 def set_private(uid: str, name: str, data: dict) -> None:
     fs().collection("users").document(uid).collection("private").document(name).set(data)
+    if name == "contacted":
+        _touch_jobs(uid)
 
 
 # --------------------------------------------------------- data privacy ----
@@ -307,3 +339,5 @@ def delete_all_user_data(uid: str) -> None:
     for d in list(schedules().where("uid", "==", uid).stream()):
         d.reference.delete()
     root.delete()
+    _touch_jobs(uid)
+    _touch_queue(uid)
