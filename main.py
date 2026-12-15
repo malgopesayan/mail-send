@@ -607,7 +607,10 @@ def split_recipients(job_id: str, u: dict = Depends(current_user)):
 
 
 @app.get("/api/jobs")
-def jobs(u: dict = Depends(current_user)):
+def jobs(response: Response, u: dict = Depends(current_user)):
+    # Capture the revision before reading: any concurrent write must trigger
+    # another refresh rather than being accidentally marked as synchronized.
+    response.headers["X-Jobs-Revision"] = db.dashboard_revisions(u["uid"])["jobs_revision"]
     rows = db.list_jobs(u["uid"])
     s = db.get_user(u["uid"])["settings"]
     mailed = safety.mailed_for(u["uid"], rows)
