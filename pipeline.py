@@ -481,7 +481,9 @@ def step_process(ctx: Ctx):
             ctx.log(f"{tag} ❌ failed on every attempt — left in storage, retry later", "fail")
             ctx.stats["failed"] += 1
             continue
-        row = new_row(fields, source="screenshot", source_screenshot=shown)
+        post_text = fields.get("post_text")
+        post_text = post_text.replace("\x00", "").strip()[:4000] if isinstance(post_text, str) else ""
+        row = new_row(fields, source="screenshot", source_screenshot=shown, post_text=post_text)
         problems = matching.draft_problems(row, ctx.cand, "", ctx.profile)
         if row["recruiter_email"] and not recipient_addresses(row["recruiter_email"]):
             problems.append("recruiter email looks malformed")
