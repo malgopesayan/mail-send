@@ -6,6 +6,9 @@ let CHAT = [], CHAT_BUSY = false;
 let NK_CONSOLE_RUNNING=false, NK_CONSOLE_STOPPING=false;
 let lastSeq = 0, RUNNING = false, RUNMODE = '', STOPPING = false, QUEUED = 0, pollT = null, curJob = null;
 const PAGE = 25;
+let pollGeneration = 0, jobsRevision = null, queueRevision = null;
+let dashboardSyncAt = 0, dashboardFullAt = 0, dashboardSyncDay = '';
+const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 300000;
 
 /* ---------- theme + logo ---------- */
 const SUN = '<svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.500 17.500L19 19M5 19l1.5-1.5M17.500 6.500L19 5"/></svg>';
@@ -87,7 +90,19 @@ function renderSetup(){
 $('#steps').onclick = e => { const s=e.target.closest('.step'); if(s) show(s.dataset.go); };
 
 /* ---------- jobs ---------- */
-async function loadJobs(){ try{ JOBS = await api('/api/jobs'); }catch(e){ toast(e.message,'bad'); } renderJobs(); }
+async function loadJobs(quiet=false){
+  const uid = auth?.currentUser?.uid, previous = JOBS;
+  try {
+    const rows = await api('/api/jobs');
+    if (!uid || auth?.currentUser?.uid !== uid || !Array.isArray(rows)) return false;
+    // A background response must not overwrite a newer manual edit/send/delete.
+    if (quiet && JOBS !== previous) return false;
+    if (!quiet || JSON.stringify(rows) !== JSON.stringify(JOBS) || dashboardSyncDay !== dashboardDay()) {
+      JOBS = rows; renderJobs();
+    }
+    return true;
+  } catch(e){ if(!quiet) toast(e.message,'bad'); return false; }
+}
 function dashboardDay(){
   try { const parts=new Intl.DateTimeFormat('en-CA',{timeZone:ME?.settings?.timezone || 'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()); const p=Object.fromEntries(parts.map(x=>[x.type,x.value])); return p.year+'-'+p.month+'-'+p.day; }
   catch(e){ return new Date().toISOString().slice(0,10); }
@@ -243,7 +258,14 @@ function setRunning(r, mode='', stopping=false){
   $('#progress').hidden = !r;
   renderRunButtons(); renderQueue();
 }
-async function loadQueue(){ try{ QUEUED = (await api('/api/queue')).pending; renderQueue(); }catch(e){} }
+async function loadQueue(){
+  const uid=auth?.currentUser?.uid;
+  try {
+    const data=await api('/api/queue');
+    if(!uid || auth?.currentUser?.uid!==uid) return false;
+    QUEUED=data.pending; renderQueue(); return true;
+  }catch(e){ return false; }
+}
 function renderQueue(){
   $('#queue').hidden = !QUEUED && RUNMODE!=='resume';
   $('#queue-text').textContent = RUNNING ? `${QUEUED} post(s) were waiting` : `${QUEUED} fetched post(s) not checked yet. They are checked first on the next run.`;
@@ -283,18 +305,54 @@ function addLines(lines, source='LinkedIn / Email'){
   while(c.childElementCount>800) c.firstElementChild.remove();
   if(stick) c.scrollTop=c.scrollHeight;
 }
-async function poll(){
+async function syncDashboard(s, finished){
+  const now=Date.now(), day=dashboardDay();
+  const full=finished || !dashboardFullAt || now-dashboardFullAt>=DASHBOARD_FULL_MS || day!==dashboardSyncDay;
+  const legacy=!s.jobs_revision || !s.queue_revision;
+  if(!full && now-dashboardSyncAt<DASHBOARD_SYNC_MS) return;
+  const jobsChanged=full || legacy || jobsRevision!==s.jobs_revision;
+  const queueChanged=full || legacy || queueRevision!==s.queue_revision;
+  if(!jobsChanged && !queueChanged) return;
+  dashboardSyncAt=now;
+  const [jobsOK,queueOK]=await Promise.all([
+    jobsChanged ? loadJobs(true) : true,
+    queueChanged ? loadQueue() : true
+  ]);
+  if(jobsOK && jobsChanged) { jobsRevision=s.jobs_revision; dashboardSyncDay=day; }
+  if(queueOK && queueChanged) queueRevision=s.queue_revision;
+  if(full && jobsOK && queueOK) dashboardFullAt=now;
+}
+async function poll(generation=pollGeneration){
+  if(generation!==pollGeneration || !auth?.currentUser) return;
+  let delay=20000;
   try{
     const s = await api('/api/run/status?after='+lastSeq);
+    if(generation!==pollGeneration || !auth?.currentUser) return;
     if(s.seq<lastSeq){ lastSeq=0; }
     if(s.lines.length){ addLines(s.lines); lastSeq=s.seq; }
     const was = RUNNING; setRunning(s.running, s.mode, s.stopping);
-    if(was && !s.running){ await Promise.all([loadJobs(), loadShots()]); loadRuns(); loadQueue(); toast('Run finished','good'); }
-    pollT = setTimeout(poll, s.running ? 1500 : 15000);
-  }catch(e){ pollT = setTimeout(poll, 20000); }
+    const finished=was&&!s.running;
+    await syncDashboard(s, finished);
+    if(generation!==pollGeneration || !auth?.currentUser) return;
+    if(finished){ loadShots(); loadRuns(); toast('Run finished','good'); }
+    delay=s.running ? 1500 : (document.hidden ? 15000 : 5000);
+  }catch(e){}
+  finally {
+    if(generation===pollGeneration && auth?.currentUser) pollT=setTimeout(()=>poll(generation),delay);
+  }
 }
-function startPoll(now){ clearTimeout(pollT); pollT = setTimeout(poll, now?200:0); }
-function stopPoll(){ clearTimeout(pollT); }
+function startPoll(now){
+  clearTimeout(pollT);
+  const generation=++pollGeneration;
+  pollT=setTimeout(()=>poll(generation),now?200:0);
+}
+function stopPoll(){
+  clearTimeout(pollT); ++pollGeneration;
+  jobsRevision=queueRevision=null; dashboardSyncAt=dashboardFullAt=0; dashboardSyncDay='';
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden && auth?.currentUser && ME) startPoll(true);
+});
 $('#c-clear').onclick = () => $('#console').replaceChildren();
 async function loadRuns(){ try{ const r = await api('/api/runs');
   $('#runs').innerHTML = r.length ? r.map(x=>`<div class="runrow"><span><b>${esc(x.trigger)}</b> · ${esc((x.steps||[]).join(' → '))}</span><span class="${x.status==='done'?'ok':'bad'}">${esc(x.status)}</span><span class="sub" style="width:100%">${new Date(x.started_at).toLocaleString()} — ${esc(x.summary||'')}</span></div>`).join('') : '<div class="empty">No runs yet.</div>'; }catch(e){} }
