@@ -638,9 +638,10 @@ a.btn{text-decoration:none;color:var(--text)}
       </div>
       <div class="sep"></div>
       <label class="f">Resume model (NVIDIA)</label><input type="text" id="p-rm">
+      <div class="hint" style="margin-top:8px">ATS template: clean single-column PDF. Up to 2 years: one page; more than 2 years: up to two pages, without filler.</div>
       <div class="row" style="margin-top:10px">
         <button class="btn sm primary" id="rm-make">Make a clean resume from my main one</button>
-        <button class="btn sm" id="rm-dl" hidden>Download Word file</button>
+        <button class="btn sm" id="rm-dl" hidden>Download ATS PDF</button>
       </div>
       <div id="rm-out" class="made"></div>
     </div>
@@ -894,7 +895,7 @@ a.btn{text-decoration:none;color:var(--text)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="/config.js"></script>
 <script src="/static/app.js?v=7"></script>
-<script src="/static/features.js"></script>
+<script src="/static/features.js?v=2"></script>
 <script src="/static/naukri.js?v=8"></script>
 </body>
 </html>
