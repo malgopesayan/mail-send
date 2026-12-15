@@ -81,7 +81,12 @@ function onOpenJob(j){
   const a = $('#j-apply'), url = /^https?:\/\//i.test(j.apply_url||'') ? j.apply_url : '';
   a.hidden = !url; if(url) a.href = url; else a.removeAttribute('href');
   $('#j-send').hidden = !j.recruiter_email && !!j.apply_url;
-  $('#j-jd').value = ''; $('#j-tbox').open = false;
+  $('#j-jd').value = ''; $('#j-jd-extra').open = false;
+  $('#j-jd-extra').hidden = !!j.has_post_text;
+  $('#j-jd-status').textContent = j.has_post_text
+    ? 'Saved job description will be used automatically.'
+    : 'No full description was retained. The saved job title, company and location will be used automatically.';
+  $('#j-tbox').open = false;
   showTailored(j);
 }
 function madeHTML(d){
@@ -89,6 +94,7 @@ function madeHTML(d){
   const part = (title, body) => body ? `<h4>${title}</h4>${body}` : '';
   return part('Based on', esc(d.based_on)+' · '+esc(d.model))
     + (d.page_count ? part('ATS layout', esc(d.page_count+' page'+(d.page_count===1?'':'s')+' · Searchable PDF'+(d.experience_months==null?'':' · '+d.experience_months+' months of dated experience'))) : '')
+    + (d.description_source && d.description_source!=='general' ? part('Job details used', esc(({saved:'Saved job description', manual:'Additional job description', role_details:'Saved role details only'})[d.description_source]||d.description_source)) : '')
     + part('Layout notes', list(d.layout_notes||[]))
     + part('Headline', esc(p.headline)) + part('Summary', esc(p.summary)) + part('Skills', esc(p.skills.join(', ')))
     + part('Experience', p.experience.map(e=>`<b>${esc([e.role,e.company,e.dates].filter(Boolean).join(' · '))}</b>\n${list(e.bullets)}`).join('\n'))
@@ -114,7 +120,7 @@ $('#j-followup').onclick = () => { const id=curJob.id; closeJob(); openFollowUp(
 $('#j-tailor').onclick = e => busy(e.currentTarget, async()=>{
   const id = curJob.id; $('#j-tbox').open = true; $('#j-made').textContent = 'Writing your resume… this can take a minute or two.';
   try{
-    const draft = await api(`/api/jobs/${id}/tailor`,{method:'POST',body:{resume_id:$('#j-resume').value, job_text:$('#j-jd').value}});
+    const draft = await api(`/api/jobs/${id}/tailor`,{method:'POST',body:{resume_id:$('#j-resume').value, job_text:curJob.has_post_text?'':$('#j-jd').value}});
     const j = {...JOBS.find(x=>x.id===id), tailored_draft:draft}; swap(j);
     if(curJob?.id===id){ curJob=j; showTailored(j); $('#j-tbox').open = true; }
   }catch(x){ if(curJob?.id===id) showTailored(curJob); fail(x); }
