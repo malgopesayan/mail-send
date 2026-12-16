@@ -546,7 +546,7 @@ def _with_hold(job: dict, min_score: int, mailed: set, blocklist: list | None = 
 
 
 def _job_view(uid: str, job_id: str) -> dict:
-    jobs = db.list_jobs(uid)
+    jobs = db.dashboard_jobs(uid)
     s = db.get_user(uid)["settings"]
     return _with_hold(db.get_job(uid, job_id), int(s["min_score"]), safety.mailed_for(uid, jobs), s.get("blocklist"))
 
@@ -622,7 +622,7 @@ def jobs(response: Response, u: dict = Depends(current_user)):
     # Capture the revision before reading: any concurrent write must trigger
     # another refresh rather than being accidentally marked as synchronized.
     response.headers["X-Jobs-Revision"] = db.dashboard_revisions(u["uid"])["jobs_revision"]
-    rows = db.list_jobs(u["uid"])
+    rows = db.dashboard_jobs(u["uid"])
     s = db.get_user(u["uid"])["settings"]
     mailed = safety.mailed_for(u["uid"], rows)
     return [_with_hold(j, int(s["min_score"]), mailed, s.get("blocklist")) for j in rows]

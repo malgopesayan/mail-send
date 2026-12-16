@@ -10,6 +10,7 @@ import firebase_admin
 from firebase_admin import auth as fb_auth
 from firebase_admin import credentials, firestore
 
+import dashboard_cache
 import config
 import crypto
 
@@ -27,7 +28,8 @@ def dashboard_revisions(uid: str) -> dict[str, str]:
             "queue_revision": _queue_revisions.get(uid, _dashboard_epoch)}
 
 
-def _touch_jobs(uid: str) -> None:
+def _touch_jobs(uid: str, ids=()) -> None:
+    dashboard_cache.changed(uid, ids)
     _job_revisions[uid] = uuid.uuid4().hex
 
 
@@ -167,6 +169,23 @@ def list_jobs(uid: str, limit: int = 600) -> list[dict]:
     return [{**d.to_dict(), "id": d.id} for d in q.stream()]
 
 
+def dashboard_jobs(uid: str) -> list[dict]:
+    jobs = _jobs(uid)
+
+    def page(after, size):
+        query = jobs.order_by("created_at", direction=firestore.Query.DESCENDING)
+        if after:
+            query = query.order_by("__name__", direction=firestore.Query.DESCENDING)
+            query = query.start_after({"created_at": after["created_at"],
+                                       "__name__": jobs.document(after["id"])})
+        return query.limit(size).stream()
+
+    def fetch(ids):
+        return fs().get_all([jobs.document(key) for key in ids])
+
+    return dashboard_cache.read(uid, page, fetch)
+
+
 def get_job(uid: str, job_id: str) -> dict | None:
     d = _jobs(uid).document(job_id).get()
     return {**d.to_dict(), "id": d.id} if d.exists else None
@@ -175,7 +194,7 @@ def get_job(uid: str, job_id: str) -> dict | None:
 def add_job(uid: str, row: dict) -> str:
     ref = _jobs(uid).document()
     ref.set({**row, "created_at": now_iso()})
-    _touch_jobs(uid)
+    _touch_jobs(uid, [ref.id])
     return ref.id
 
 
@@ -189,7 +208,7 @@ def add_jobs(uid: str, rows: list[dict]) -> list[str]:
         batch.set(ref, {**row, "created_at": now_iso()})
         ids.append(ref.id)
     batch.commit()
-    _touch_jobs(uid)
+    _touch_jobs(uid, ids)
     return ids
 
 
@@ -204,18 +223,18 @@ def split_job(uid: str, job_id: str, rows: list[dict]) -> list[str]:
         batch.set(ref, {**row, "created_at": now_iso()})
         ids.append(ref.id)
     batch.commit()
-    _touch_jobs(uid)
+    _touch_jobs(uid, ids)
     return ids
 
 
 def update_job(uid: str, job_id: str, fields: dict) -> None:
     _jobs(uid).document(job_id).update(fields)
-    _touch_jobs(uid)
+    _touch_jobs(uid, [job_id])
 
 
 def delete_job(uid: str, job_id: str) -> None:
     _jobs(uid).document(job_id).delete()
-    _touch_jobs(uid)
+    _touch_jobs(uid, [job_id])
 
 
 # ----------------------------------------------------------------- runs ----
@@ -341,5 +360,6 @@ def delete_all_user_data(uid: str) -> None:
     for d in list(schedules().where("uid", "==", uid).stream()):
         d.reference.delete()
     root.delete()
+    dashboard_cache.forget(uid)
     _touch_jobs(uid)
     _touch_queue(uid)

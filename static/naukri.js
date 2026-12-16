@@ -155,7 +155,9 @@ if(auth) auth.onAuthStateChanged(u => {
   clearInterval(nkPollTimer);
   if(u){
     // Keep unified console status working, but do not compete with dashboard boot.
-    nkPollTimer=setInterval(nkPoll,4000);
+    nkPollTimer=setInterval(()=>{
+      if(!document.hidden && ME && !$('#app').inert) nkPoll();
+    },4000);
     if(view==='naukri'){ nkLoad(); nkPoll(); }
   }
   else {
