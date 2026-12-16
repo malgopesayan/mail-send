@@ -8,7 +8,7 @@ let lastSeq = 0, RUNNING = false, RUNMODE = '', STOPPING = false, QUEUED = 0, po
 const PAGE = 25;
 let pollGeneration = 0, jobsRevision = null, queueRevision = null;
 let dashboardSyncAt = 0, dashboardFullAt = 0, dashboardSyncDay = '';
-const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 300000;
+const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 3600000;
 
 /* ---------- theme + logo ---------- */
 const SUN = '<svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.500 17.500L19 19M5 19l1.5-1.5M17.500 6.500L19 5"/></svg>';
@@ -87,6 +87,7 @@ async function api(path, opt={}) {
 async function boot(user){
   const generation=++bootGeneration;
   const current=()=>generation===bootGeneration && auth?.currentUser?.uid===user.uid;
+  $('#login-err').textContent='';
   lockWorkspace();
   // Show the dashboard shell, never another account's previously rendered data.
   if(!ME){ $('#login').hidden=true; $('#app').hidden=false; }
@@ -94,14 +95,27 @@ async function boot(user){
   $('#jobs').innerHTML=initialJobs;
   $('#setup').hidden=true; $('#fu-panel').hidden=true; $('#queue').hidden=true;
   $('#m-name').textContent=''; $('#m-email').textContent=''; $('#avatar').removeAttribute('src');
-  // Request primary dashboard data in parallel with profile/settings.
+  let me;
+  try { me = await api('/api/me'); }
+  catch(e){
+    if(!current() || e.status===401) return;
+    $('#app').hidden=true;
+    $('#login').hidden=false;
+    const error=$('#login-err');
+    error.textContent='Signed in, but your workspace could not load. '+e.message+' ';
+    const retry=document.createElement('button');
+    retry.type='button'; retry.textContent='Retry';
+    retry.onclick=()=>{ if(current()) boot(user); };
+    const out=document.createElement('button');
+    out.type='button'; out.textContent='Sign out';
+    out.onclick=()=>{ if(current()){ error.textContent=''; auth.signOut(); } };
+    error.append(retry,out);
+    return;
+  }
+  if(!current()) return;
   let initialJobsRevision=null;
   const jobsRequest=api('/api/jobs',{onResponse:r=>{initialJobsRevision=r.headers.get('X-Jobs-Revision');}})
     .then(rows=>({rows}),error=>({error}));
-  let me;
-  try { me = await api('/api/me'); }
-  catch(e){ if(current()){ lockWorkspace(); $('#login').hidden=false; $('#app').hidden=true; $('#login-err').textContent = e.message; if(auth) auth.signOut(); } return; }
-  if(!current()) return;
   ME=me; JOBS=[]; SHOTS=[]; shown.clear();
   $('#login').hidden = true; $('#app').hidden = false;
   const av=$('#avatar'); av.onerror=()=>{av.style.visibility='hidden'}; av.style.visibility='visible'; if(user.photoURL) av.src=user.photoURL; else av.style.visibility='hidden'; $('#m-name').textContent = ME.name||''; $('#m-email').textContent = ME.email||'';
@@ -435,7 +449,7 @@ async function syncDashboard(s, finished){
   const now=Date.now(), day=dashboardDay();
   const full=finished || !dashboardFullAt || now-dashboardFullAt>=DASHBOARD_FULL_MS || day!==dashboardSyncDay;
   const legacy=!s.jobs_revision || !s.queue_revision;
-  if(!full && now-dashboardSyncAt<DASHBOARD_SYNC_MS) return;
+  if(!finished && now-dashboardSyncAt<DASHBOARD_SYNC_MS) return;
   const jobsChanged=full || legacy || jobsRevision!==s.jobs_revision;
   const queueChanged=full || legacy || queueRevision!==s.queue_revision;
   if(!jobsChanged && !queueChanged) return;

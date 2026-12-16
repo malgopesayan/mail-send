@@ -4,10 +4,11 @@ import re
 import uuid
 from pathlib import Path
 
+from google.api_core.exceptions import ResourceExhausted
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 import ai
@@ -32,6 +33,16 @@ import tracker
 from auth import current_user
 
 app = FastAPI(title="Job Mailer v2")
+
+@app.exception_handler(ResourceExhausted)
+async def quota_exhausted(request, exc):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Service quota exceeded. Please try again later."},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=3)
 app.include_router(scheduler.router)
 app.include_router(assistant.router)
