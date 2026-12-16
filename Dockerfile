@@ -1,5 +1,3 @@
-# The web service only serves the website + API and keeps the run queue. It never opens a browser:
-# Naukri applying runs in Chrome on the user's own PC (see agent/).
 FROM python:3.11-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Asia/Kolkata
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata fonts-liberation2 \

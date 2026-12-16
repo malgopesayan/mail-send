@@ -3,7 +3,6 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ME = null, JOBS = [], SHOTS = [], filt = {s:'all', p:'', q:'', page:1}, view = 'dash';
 let CHAT = [], CHAT_BUSY = false;
-let NK_CONSOLE_RUNNING=false, NK_CONSOLE_STOPPING=false;
 let lastSeq = 0, RUNNING = false, RUNMODE = '', STOPPING = false, QUEUED = 0, pollT = null, curJob = null;
 const PAGE = 25;
 let pollGeneration = 0, jobsRevision = null, queueRevision = null;
@@ -155,7 +154,7 @@ async function boot(user){
 
 /* ---------- navigation ---------- */
 function show(v){ view=v; $$('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v)); $$('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
-  if(v==='console') loadRuns(); if(v==='shots') loadShots(); if(v==='sched') loadSched(); if(v==='insights') loadInsights(); if(v==='board') renderBoard(); if(v==='naukri' && typeof nkLoad==='function'){ if(!NK) nkLoad(); nkPoll(); } window.scrollTo(0,0); }
+  if(v==='console') loadRuns(); if(v==='shots') loadShots(); if(v==='sched') loadSched(); if(v==='insights') loadInsights(); if(v==='board') renderBoard(); window.scrollTo(0,0); }
 $('#tabs').onclick = e => { const b=e.target.closest('button'); if(b) show(b.dataset.v); };
 $('#avatar').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
 document.addEventListener('click', e => { if(!e.target.closest('#menu')) $('#menu').hidden = true; });
@@ -402,22 +401,12 @@ $$('[data-run]').forEach(btn => btn.onclick = () => {
   if (RUNNING) return stopRun();
   if (confirmRun(btn.dataset.run)) startRun(btn.dataset.run);
 });
-$('#c-stop').onclick = async () => {
-  const linkedin=RUNNING&&!STOPPING, naukri=NK_CONSOLE_RUNNING&&!NK_CONSOLE_STOPPING;
-  if(linkedin&&naukri&&!confirm('Stop both active automations?')) return;
-  const actions=[];
-  if(linkedin) actions.push(stopRun());
-  if(naukri) actions.push(nkRunAction('stop'));
-  await Promise.all(actions);
-};
+$('#c-stop').onclick = stopRun;
 $('#a-stop-other').onclick = stopRun;
 function renderConsoleControls(){
-  const active=[];
-  if(RUNNING) active.push('LinkedIn / Email'+(STOPPING?' (stopping)':''));
-  if(NK_CONSOLE_RUNNING) active.push('Naukri'+(NK_CONSOLE_STOPPING?' (stopping)':''));
-  $('#c-status').textContent=active.length?active.join(' · '):'Idle';
-  $('#c-stop').hidden=!active.length;
-  $('#c-stop').disabled=!(RUNNING&&!STOPPING)&&!(NK_CONSOLE_RUNNING&&!NK_CONSOLE_STOPPING);
+  $('#c-status').textContent=RUNNING ? 'LinkedIn / Email'+(STOPPING?' (stopping)':'') : 'Idle';
+  $('#c-stop').hidden=!RUNNING;
+  $('#c-stop').disabled=!RUNNING || STOPPING;
 }
 
 function renderRunButtons(){
@@ -475,21 +464,20 @@ function renderStats(items){
     requestAnimationFrame(step);
   });
 }
-function consoleTime(t, source){
-  if(source!=='LinkedIn / Email') return String(t||'');
+function consoleTime(t){
   const m=/^(\d\d):(\d\d):(\d\d)$/.exec(t||'');
   if(!m) return String(t||'');
   const minutes=(Number(m[1])*60+Number(m[2])+330)%1440;
   return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')+':'+m[3];
 }
-function addLines(lines, source='LinkedIn / Email'){
+function addLines(lines){
   const c=$('#console'); const stick=c.scrollTop+c.clientHeight>=c.scrollHeight-40;
   if(lines.length) c.querySelector('[data-console-placeholder]')?.remove();
   for(const l of lines){
     const d=document.createElement('div'), time=document.createElement('span');
     d.className='l '+(['success','fail','warn','muted','head'].includes(l.kind)?l.kind:'');
-    time.className='t'; time.textContent=consoleTime(l.t,source);
-    d.append(time,document.createTextNode('['+source+'] '+l.msg));
+    time.className='t'; time.textContent=consoleTime(l.t);
+    d.append(time,document.createTextNode('[LinkedIn / Email] '+l.msg));
     c.append(d);
   }
   while(c.childElementCount>800) c.firstElementChild.remove();

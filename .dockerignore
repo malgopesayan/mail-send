@@ -5,7 +5,3 @@
 **/.pytest_cache
 **/.venv
 **/user_config.json
-
-agent/dist
-agent/build
-agent/*.spec.bak

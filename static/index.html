@@ -86,26 +86,6 @@ textarea{resize:vertical;min-height:90px;line-height:1.55}
 .hint{font-size:12px;color:var(--muted);margin-top:5px}
 .check{display:flex;align-items:center;gap:9px;cursor:pointer}
 .check input{width:17px;height:17px;accent-color:var(--a1)}
-/* Naukri profile settings: consistent controls in both themes. */
-.nk-contact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:14px;margin-top:16px;padding:14px;border:1px solid var(--edge2);border-radius:14px;background:var(--glass2)}
-.nk-contact-copy{min-width:0}
-.nk-contact-copy strong,.nk-maint-copy strong{display:block;font-size:13px;font-weight:700}
-.nk-contact-copy .hint,.nk-maint-copy .hint{display:block;line-height:1.5;margin-top:4px}
-.nk-maint{margin:18px 0 16px;padding:16px;border:1px solid var(--edge2);border-radius:15px;background:var(--glass2)}
-.nk-maint-header{display:flex;align-items:flex-start;gap:11px;margin-bottom:14px}
-.nk-maint-icon{width:34px;height:34px;flex:none;display:grid;place-items:center;border:1px solid var(--edge2);border-radius:10px;color:var(--a2);background:var(--field)}
-.nk-maint-icon svg{width:17px;height:17px}
-.nk-maint-header h3{font-size:15px;margin:0 0 3px}
-.nk-maint-header p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
-.nk-maint-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px;border:1px solid var(--edge2);border-radius:12px;background:var(--field);cursor:pointer}
-.nk-maint-row+.nk-maint-row{margin-top:9px}
-.nk-maint-row:hover,.nk-maint-row:focus-within{border-color:var(--a1)}
-.nk-maint-row input{appearance:none;-webkit-appearance:none;width:38px;height:22px;border:1px solid var(--edge2);background:var(--solid);border-radius:20px;margin:0;position:relative;cursor:pointer;transition:background .2s;flex:none}
-.nk-maint-row input::before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
-.nk-maint-row input:checked{background:var(--a1);border-color:var(--a1)}
-.nk-maint-row input:checked::before{transform:translateX(16px);background:var(--on-accent)}
-.nk-maint-foot{font-size:12px;color:var(--muted);line-height:1.55;margin:12px 0 0}
-@media(max-width:700px){.nk-contact{grid-template-columns:1fr;gap:10px}.nk-maint{padding:12px}.nk-maint-row{padding:11px}}
 
 /* login */
 #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;position:relative}
@@ -327,13 +307,13 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:900px){nav.tabs button{font-size:9.5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="/static/glass-v2.css?v=15">
+<link rel="stylesheet" href="/static/glass-v2.css?v=16">
 <style id="application-filter-v15">
 /* Compact application filters and a theme-aware glass priority menu. */
 #app .opportunities-panel .ph{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 #app .opportunities-panel .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;width:100%}
 #app #f-status.application-status-filter{
-  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;
   flex:0 1 460px;max-width:460px;min-width:0;box-sizing:border-box;
   padding:3px;border:1px solid var(--edge2);border-radius:12px;
   background:var(--field);overflow:hidden;
@@ -387,9 +367,8 @@ a.btn{text-decoration:none;color:var(--text)}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="/config.js"></script>
-<script defer src="/static/app.js?v=18"></script>
+<script defer src="/static/app.js?v=19"></script>
 <script defer src="/static/features.js?v=3"></script>
-<script defer src="/static/naukri.js?v=11"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -440,7 +419,6 @@ a.btn{text-decoration:none;color:var(--text)}
     <button data-v="shots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Upload</button>
     <button data-v="console"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-5-6-5M12 19h8"/></svg>Console</button>
     <button data-v="sched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
-    <button data-v="naukri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M10 13v2h4v-2"/></svg>Naukri auto-apply</button>
     <button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
   </nav>
   <div class="side-foot">
@@ -554,8 +532,8 @@ a.btn{text-decoration:none;color:var(--text)}
 <section class="view" id="v-console">
   <div class="panel" id="live-console-panel">
     <div class="ph"><h2>Live console</h2><span class="row"><span class="sub" id="c-status">Idle</span><button class="btn sm stop" id="c-stop" hidden>Stop</button><button class="btn sm ghost" id="c-clear">Clear</button></span></div>
-    <div class="pb" style="padding:8px 14px"><span class="hint">All automation activity · IST · source shown on each line</span></div>
-    <div id="console" role="log" aria-label="Automation activity"><div class="l muted" data-console-placeholder>Start any automation to see its activity here.</div></div>
+    <div class="pb" style="padding:8px 14px"><span class="hint">LinkedIn and email activity · IST</span></div>
+    <div id="console" role="log" aria-label="Automation activity"><div class="l muted" data-console-placeholder>Start a run to see its activity here.</div></div>
   </div>
   <div class="panel"><div class="ph"><h2>Recent runs</h2></div><div id="runs"><div class="empty">No runs yet.</div></div></div>
 </section>
@@ -787,117 +765,6 @@ a.btn{text-decoration:none;color:var(--text)}
   </div>
 </section>
 
-<!-- NAUKRI AUTO-APPLY -->
-<section class="view" id="v-naukri">
-  <div class="page-title">Naukri auto-apply</div>
-  <div class="page-sub">Manage your Naukri account, job preferences and application automation.</div>
-
-  <div class="panel" id="p-nk-agent">
-    <div class="ph"><h2>Your PC agent</h2><span class="sub" id="nk-agent-state" aria-live="polite">Checking…</span></div>
-    <div class="pb">
-      <p class="hint" style="margin-top:0">Naukri tends to block browsers that run on servers (and a free Render server has too little memory for Chrome), so the applying happens in <b>Chrome on your own Windows PC</b>.
-        This website only sends the commands (Start, Stop, Dry run) and shows the progress. The small <b>JobMailer Agent</b> program on your PC does the browsing.</p>
-      <div class="hint">1. Download and open <b>JobMailer Agent</b> on your Windows PC with Google Chrome installed.<br>
-        2. Press <b>Connect a PC</b> below and paste the code into the agent window — once.<br>
-        3. Keep the agent running (you can minimize it). Press <b>Start auto-apply</b> here whenever you like.<br>
-        The first run opens Chrome on your PC: log in to Naukri there once, and it is remembered.</div>
-      <div class="row" style="margin-top:10px">
-        <a class="btn" href="https://github.com/malgopesayan/mail-send/releases/download/windows-agent/JobMailer-Agent.exe" id="nk-agent-download" aria-label="Download JobMailer Agent for Windows"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> Download Agent (.exe)</a>
-        <button class="btn primary" id="nk-agent-pair">Connect a PC</button>
-        <button class="btn danger" id="nk-agent-revoke" hidden>Disconnect this PC</button>
-      </div>
-      <div id="nk-agent-code-box" hidden style="margin-top:12px">
-        <label class="f" for="nk-agent-code">Connection code — shown only now, treat it like a password</label>
-        <textarea id="nk-agent-code" rows="3" readonly spellcheck="false"></textarea>
-        <div class="row" style="margin-top:8px"><button class="btn sm" id="nk-agent-copy">Copy code</button></div>
-        <div class="hint">Paste it into the agent window. Creating a new code disconnects the PC that used the old one.</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="ph"><h2>Run on your PC</h2><span class="sub" id="nk-run-state" aria-live="polite">Checking…</span></div>
-    <div class="pb">
-      <div class="row">
-        <button class="btn primary" id="nk-start" disabled>Start auto-apply</button>
-        <button class="btn" id="nk-preview" disabled>Dry run</button>
-        <button class="btn danger" id="nk-stop" disabled>Stop</button>
-      </div>
-      <p class="hint" id="nk-run-message" aria-live="polite">Checking your PC agent…</p>
-      <p class="hint" id="nk-stage" aria-live="polite"></p>
-      <p class="hint" id="nk-counts"></p>
-      <div class="row" style="margin-top:8px">
-        <button class="btn sm" id="nk-view-console">View detailed logs in Console</button>
-        <button class="btn sm" id="nk-open-search">Open Naukri job search</button>
-      </div>
-      <div id="nk-block-help" hidden style="margin-top:12px">
-        <p class="hint">Naukri showed a block page or a human security check in the Chrome window on your PC. The agent never works around it:
-          complete the check yourself in that window, or open Naukri in your own browser to check your account, then start again.</p>
-        <div class="row">
-          <a class="btn sm" href="https://w5.naukri.com/fdbck/main/feedback.php" target="_blank" rel="noopener noreferrer">Contact Naukri support</a>
-          <a class="btn sm" href="https://www.naukri.com/naukri360/neo-auto-apply-job-agent" target="_blank" rel="noopener noreferrer">Official Naukri auto-apply</a>
-        </div>
-      </div>
-      <div class="hint">A run uses your saved settings below and applies one job at a time in a visible Chrome window on your PC. Dry run opens matching jobs but never applies.
-        A run that your PC does not pick up within 5 minutes is cancelled, so nothing starts by surprise later.</div>
-    </div>
-  </div>
-
-  <div class="panel" id="p-naukri">
-    <div class="ph"><h2>Job preferences</h2><span class="sub" id="nk-status"></span></div>
-    <div class="pb">
-      <div class="hint" style="margin-bottom:12px">These are sent to your PC agent at the start of every run. You log in to Naukri yourself in Chrome on your PC (once);
-        your Naukri password is never typed here and never stored by this website. LinkedIn mailing is not affected.</div>
-      <div class="hint" id="nk-pw-state" hidden>An older saved Naukri password exists. It is not used and never sent to your PC.</div>
-      <div class="row" style="margin-bottom:8px"><button class="btn sm" id="nk-forget" hidden>Remove previously saved password</button></div>
-      <div class="grid2" style="margin-top:10px">
-        <div><label class="f">Job keywords (one per line)</label><textarea id="nk-kw" rows="3" placeholder="AI Engineer&#10;Python Developer"></textarea></div>
-        <div><label class="f">Locations (one per line)</label><textarea id="nk-loc" rows="3" placeholder="Pune&#10;Remote"></textarea></div>
-      </div>
-      <div class="grid3" style="margin-top:10px">
-        <div><label class="f">Your experience (years)</label><input type="number" id="nk-exp" min="0" max="30"></div>
-        <div><label class="f">Max applies per run</label><input type="number" id="nk-run" min="1" max="60"></div>
-        <div><label class="f">Max applies per day</label><input type="number" id="nk-day" min="1" max="100"></div>
-        <div><label class="f">Current CTC (LPA)</label><input type="number" id="nk-cctc" step="0.1" min="0"></div>
-        <div><label class="f">Expected CTC (LPA)</label><input type="number" id="nk-ectc" step="0.1" min="0"></div>
-        <div><label class="f">Notice period (days)</label><input type="number" id="nk-notice" min="0" max="365"></div>
-      </div>
-      <div class="nk-contact">
-        <div>
-          <label class="f" for="nk-phone">Mobile number</label>
-          <input type="tel" id="nk-phone" autocomplete="tel" inputmode="tel" maxlength="40" placeholder="+91 XXXXXXXXXX" aria-describedby="nk-phone-help">
-        </div>
-        <div class="nk-contact-copy" id="nk-phone-help">
-          <strong>Contact details for applications</strong>
-          <div class="hint">Used to fill mobile and phone number fields. Include your country code if needed.</div>
-        </div>
-      </div>
-      <section class="nk-maint" aria-labelledby="nk-maint-title">
-        <div class="nk-maint-header">
-          <span class="nk-maint-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-          <div><h3 id="nk-maint-title">Scheduled profile maintenance</h3><p>Keep your Naukri profile up to date. All times in IST.</p></div>
-        </div>
-        <label class="nk-maint-row">
-          <span class="nk-maint-copy"><strong>Daily résumé refresh</strong><span class="hint">9:00 AM · Uses your latest saved résumé</span></span>
-          <input type="checkbox" role="switch" id="nk-refresh-resume">
-        </label>
-        <label class="nk-maint-row">
-          <span class="nk-maint-copy"><strong>Job preferences refresh</strong><span class="hint">9:00 AM &amp; 6:00 PM · Edit and save without changing values</span></span>
-          <input type="checkbox" role="switch" id="nk-resave-prefs">
-        </label>
-        <p class="nk-maint-foot">Manage your résumé in Settings → Your profile / resume. Keep your PC agent online and logged in. Pending tasks run before live applications or while idle; dry runs skip them. Rejected changes are not automatically retried. Enable only if permitted by Naukri.</p>
-      </section>
-      <label class="check" style="margin-top:12px"><input type="checkbox" id="nk-headless"> Hide the Chrome window (works only after you have logged in once with the window visible)</label>
-      <label class="check"><input type="checkbox" id="nk-dry"> Dry run — open jobs but never press Apply</label>
-      <label class="check"><input type="checkbox" id="nk-otp"> Read verification codes (OTP / “confirm your e-mail”) from my connected Gmail</label>
-      <div class="stat-line" style="margin-top:8px"><span id="nk-mail-state"></span></div>
-      <div class="row" style="margin-top:8px"><button class="btn sm" id="nk-readperm">Allow reading verification codes</button></div>
-      <div class="hint">This asks Google for an extra <i>read-only</i> Gmail permission. It is only used while a run waits for a code (newest mails from the last minutes, never stored). The code is read by this website and only the code itself is passed to your PC. Sending e-mails keeps working without it.</div>
-      <div class="row" style="margin-top:12px"><button class="btn primary" id="nk-save">Save Naukri settings</button></div>
-    </div>
-  </div>
-
-</section>
 </main>
 </div>
 

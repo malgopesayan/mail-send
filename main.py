@@ -20,8 +20,6 @@ import features
 import gmail_service as gm
 import llm
 import matching
-import naukri_agent_api
-import naukri_api
 import notify
 import pipeline
 import resumes
@@ -47,8 +45,6 @@ app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=3)
 app.include_router(scheduler.router)
 app.include_router(assistant.router)
 app.include_router(features.router)
-app.include_router(naukri_api.router)
-app.include_router(naukri_agent_api.router)
 STATIC = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 MAX_BYTES = config.MAX_UPLOAD_MB * 1024 * 1024
@@ -130,7 +126,6 @@ def _public_state(uid: str, user: dict) -> dict:
         "resumes": [{k: r.get(k) for k in ("id", "label", "name", "size")} for r in resumes.all_resumes(user)],
         "gmail": {
             "connected": bool(sec.get("gmail_refresh_token")),
-            "can_read": bool(sec.get("gmail_refresh_token") and sec.get("gmail_can_read")),
             "email": user["gmail"].get("email", ""),
             "custom_client": bool(sec.get("gmail_client")),
             "client_available": bool(sec.get("gmail_client")) or shared_gmail,
@@ -287,7 +282,6 @@ def save_secrets(body: SecretsIn, u: dict = Depends(current_user)):
             sec.pop("gmail_client", None)
         # a token belongs to ONE client: switching clients invalidates it
         sec.pop("gmail_refresh_token", None)
-        sec.pop("gmail_can_read", None)
         db.update_user(uid, {"gmail": {"connected": False, "email": ""}})
     db.save_secrets(uid, sec)
     return _public_state(uid, db.get_user(uid))
@@ -328,12 +322,11 @@ def test_nvidia(u: dict = Depends(current_user)):
 # ----------------------------------------------------------------- gmail ----
 
 @app.get("/api/gmail/auth-url")
-def gmail_auth_url(read: bool = False, u: dict = Depends(current_user)):
-    """`read=true` also asks for the optional read permission (verification codes for the Naukri bot)."""
+def gmail_auth_url(u: dict = Depends(current_user)):
     client = gm.client_for(db.get_secrets(u["uid"]))
     if not client:
         raise HTTPException(400, "No Google OAuth client configured. Paste your own in Settings → Gmail → Advanced.")
-    return {"url": gm.auth_url(client, crypto.sign_state(u["uid"]), read=read)}
+    return {"url": gm.auth_url(client, crypto.sign_state(u["uid"]))}
 
 
 @app.get("/api/gmail/callback")
@@ -347,12 +340,10 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
     sec = db.get_secrets(uid)
     client = gm.client_for(sec)
     try:
-        got = gm.exchange_code_ex(client, code)
-        refresh, addr = got["refresh_token"], got["email"]
+        refresh, addr = gm.exchange_code(client, code)
     except Exception as exc:  # noqa: BLE001
         return RedirectResponse("/?gmail=error&msg=" + re.sub(r"[^A-Za-z0-9 _.,:-]", "", str(exc))[:160])
     sec["gmail_refresh_token"] = refresh
-    sec["gmail_can_read"] = bool(got.get("can_read"))
     db.save_secrets(uid, sec)
     db.update_user(uid, {"gmail": {"connected": True, "email": addr}})
     return RedirectResponse("/?gmail=connected")
@@ -362,7 +353,6 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
 def gmail_disconnect(u: dict = Depends(current_user)):
     sec = db.get_secrets(u["uid"])
     sec.pop("gmail_refresh_token", None)
-    sec.pop("gmail_can_read", None)
     db.save_secrets(u["uid"], sec)
     db.update_user(u["uid"], {"gmail": {"connected": False, "email": ""}})
     return _public_state(u["uid"], db.get_user(u["uid"]))
