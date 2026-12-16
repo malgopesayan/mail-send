@@ -387,9 +387,9 @@ a.btn{text-decoration:none;color:var(--text)}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="/config.js"></script>
-<script defer src="/static/app.js?v=17"></script>
+<script defer src="/static/app.js?v=18"></script>
 <script defer src="/static/features.js?v=3"></script>
-<script defer src="/static/naukri.js?v=10"></script>
+<script defer src="/static/naukri.js?v=11"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -465,6 +465,11 @@ a.btn{text-decoration:none;color:var(--text)}
     <div class="pb"><div class="steps" id="steps"></div></div>
   </div>
 
+  <div id="jobs-alert" class="panel" role="status" hidden style="padding:16px;margin-bottom:16px;border-color:var(--warn)">
+    <strong>Applications unavailable</strong>
+    <p id="jobs-error" style="margin:8px 0 12px"></p>
+    <button type="button" class="btn sm primary" id="jobs-retry">Retry now</button>
+  </div>
   <div class="panel hero" id="hero">
     <div class="radar" aria-hidden="true"></div>
     <div class="txt"><div class="mini-label">AUTOMATED DISCOVERY</div><h2 id="hero-title">LinkedIn job search</h2><div class="sub" id="hero-sub">Searches HarvestAPI, keeps only posts that match your search phrases.</div></div>

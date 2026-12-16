@@ -118,14 +118,16 @@ function nkRunFill(s){
   $('#nk-preview').disabled = nkAction || !s.available || s.running;
   $('#nk-stop').disabled = nkAction || !s.running || s.stopping;
 }
+let nkRetryAt=0;
 async function nkPoll(){
   if(!auth?.currentUser || nkPolling || nkAction) return;
   const uid = auth.currentUser.uid; nkPolling = true;
   try{
     const s = await api('/api/naukri/run');
-    if(auth.currentUser?.uid === uid && !nkAction) nkRunFill(s);
+    if(auth.currentUser?.uid === uid && !nkAction){ nkRetryAt=0; nkRunFill(s); }
   }catch(e){
     if(auth.currentUser?.uid === uid && !nkAction){
+      nkRetryAt=Date.now()+(e.status===503 ? 300000 : 30000);
       $('#nk-run-state').textContent = 'Unavailable';
       $('#nk-run-message').textContent = e.message;
       $('#nk-start').disabled = $('#nk-preview').disabled = $('#nk-stop').disabled = true;
@@ -153,10 +155,12 @@ $('#nk-preview').onclick = () => nkRunAction('start',true);
 $('#nk-stop').onclick = () => nkRunAction('stop');
 if(auth) auth.onAuthStateChanged(u => {
   clearInterval(nkPollTimer);
+  nkRetryAt=0;
   if(u){
     // Keep unified console status working, but do not compete with dashboard boot.
     nkPollTimer=setInterval(()=>{
-      if(!document.hidden && ME && !$('#app').inert) nkPoll();
+      if(!document.hidden && ME && !$('#app').inert && Date.now()>=nkRetryAt &&
+         (Date.now()>=dashboardRetryAt || NK_CONSOLE_RUNNING)) nkPoll();
     },4000);
     if(view==='naukri'){ nkLoad(); nkPoll(); }
   }

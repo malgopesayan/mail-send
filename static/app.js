@@ -7,7 +7,7 @@ let NK_CONSOLE_RUNNING=false, NK_CONSOLE_STOPPING=false;
 let lastSeq = 0, RUNNING = false, RUNMODE = '', STOPPING = false, QUEUED = 0, pollT = null, curJob = null;
 const PAGE = 25;
 let pollGeneration = 0, jobsRevision = null, queueRevision = null;
-let dashboardRetryAt = 0;
+let dashboardRetryAt = 0, jobsLoaded = false;
 let dashboardSyncAt = 0, dashboardFullAt = 0, dashboardSyncDay = '';
 const DASHBOARD_SYNC_MS = 4000, DASHBOARD_FULL_MS = 3600000;
 
@@ -87,6 +87,10 @@ async function api(path, opt={}) {
 
 async function boot(user){
   const generation=++bootGeneration;
+  jobsLoaded=false;
+  dashboardRetryAt=0;
+  $('#jobs-alert').hidden=true;
+  $('#jobs-retry').disabled=false;
   const current=()=>generation===bootGeneration && auth?.currentUser?.uid===user.uid;
   $('#login-err').textContent='';
   lockWorkspace();
@@ -126,7 +130,7 @@ async function boot(user){
   const primary=await jobsRequest;
   if(!current()) return;
   if(Array.isArray(primary.rows)){
-    JOBS=primary.rows; renderJobs();
+    jobsLoaded=true; JOBS=primary.rows; renderJobs();
     if(initialJobsRevision){
       jobsRevision=initialJobsRevision;
       dashboardSyncDay=dashboardDay();
@@ -134,7 +138,7 @@ async function boot(user){
     }
   }
   else {
-    if(primary.error?.status===503) dashboardRetryAt=Date.now()+300000;
+    jobsUnavailable(primary.error);
     $('#jobs').innerHTML='<tr><td colspan="6" class="empty"></td></tr>';
     $('#jobs').firstElementChild.firstElementChild.textContent=primary.error?.message||'Could not load applications';
     $('#pager').replaceChildren();
@@ -145,7 +149,7 @@ async function boot(user){
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(!current()) return;
     startPoll(true);
-    if(view!=='shots') loadShots(false);
+    if(view!=='shots' && jobsLoaded) loadShots(false);
   }));
 }
 
@@ -174,20 +178,52 @@ function renderSetup(){
 $('#steps').onclick = e => { const s=e.target.closest('.step'); if(s) show(s.dataset.go); };
 
 /* ---------- jobs ---------- */
+function jobsUnavailable(error){
+  const delay=error?.status===503 ? 300000 : 30000;
+  dashboardRetryAt=Date.now()+delay;
+  const reason=/quota exceeded/i.test(error?.message||'') ?
+    'The database has reached its usage limit.' : 'The server could not refresh your jobs.';
+  const state=jobsLoaded ? 'Showing the last loaded data.' : 'Job totals are unavailable.';
+  $('#jobs-error').textContent=reason+' '+state+' Retrying automatically in '+(delay===300000?'5 minutes.':'30 seconds.');
+  $('#jobs-alert').hidden=false;
+}
+
+$('#jobs-retry').onclick=async()=>{
+  const generation=bootGeneration;
+  $('#jobs-retry').disabled=true;
+  try {
+    if(await loadJobs() && generation===bootGeneration){
+      startPoll(true);
+      if(view!=='shots') loadShots(false);
+    }
+  } finally {
+    if(generation===bootGeneration) $('#jobs-retry').disabled=false;
+  }
+};
+
 async function loadJobs(quiet=false){
   const uid = auth?.currentUser?.uid, previous = JOBS;
   try {
-    const rows = await api('/api/jobs');
+    let revision=null;
+    const rows = await api('/api/jobs',{onResponse:r=>{revision=r.headers.get('X-Jobs-Revision');}});
     if (!uid || auth?.currentUser?.uid !== uid || !Array.isArray(rows)) return false;
     // A background response must not overwrite a newer manual edit/send/delete.
     if (quiet && JOBS !== previous) return false;
-    if (!quiet || JSON.stringify(rows) !== JSON.stringify(JOBS) || dashboardSyncDay !== dashboardDay()) {
+    const recovering=!$('#jobs-alert').hidden;
+    $('#jobs-alert').hidden=true;
+    jobsLoaded=true;
+    if(recovering){
+      dashboardRetryAt=0;
+      jobsRevision=revision;
+      dashboardSyncDay=dashboardDay();
+      dashboardFullAt=Date.now();
+    }
+    if (recovering || !quiet || JSON.stringify(rows) !== JSON.stringify(JOBS) || dashboardSyncDay !== dashboardDay()) {
       JOBS = rows; renderJobs();
     }
     return true;
   } catch(e){
-    if(uid===auth?.currentUser?.uid && e.status===503) dashboardRetryAt=Date.now()+300000;
-    if(!quiet || e.status===503) toast(e.message,'bad');
+    if(uid && uid===auth?.currentUser?.uid) jobsUnavailable(e);
     return false;
   }
 }
@@ -199,6 +235,7 @@ function matchesStatus(j,s,day){
   return s==='all' || (s==='today' ? j.email_status==='Sent' && j.sent_date===day : s==='ready' ? j.email_status!=='Sent' && !!j.recruiter_email && !j.hold : s==='held' ? !!j.hold && !!j.recruiter_email : s==='Sent' ? j.email_status==='Sent' : j.email_status!=='Sent');
 }
 function renderJobs(){
+  if(!jobsLoaded) return;
   const unsent = JOBS.filter(j=>j.email_status!=='Sent' && j.recruiter_email && !j.hold).length;
   const sent = JOBS.filter(j=>j.email_status==='Sent').length;
   const hi = JOBS.filter(j=>j.priority==='High').length;
@@ -464,7 +501,7 @@ async function syncDashboard(s, finished){
   const full=finished || !dashboardFullAt || now-dashboardFullAt>=DASHBOARD_FULL_MS || day!==dashboardSyncDay;
   const legacy=!s.jobs_revision || !s.queue_revision;
   if(!finished && now-dashboardSyncAt<DASHBOARD_SYNC_MS) return;
-  const jobsChanged=full || legacy || jobsRevision!==s.jobs_revision;
+  const jobsChanged=!$('#jobs-alert').hidden || full || legacy || jobsRevision!==s.jobs_revision;
   const queueChanged=full || legacy || queueRevision!==s.queue_revision;
   if(!jobsChanged && !queueChanged) return;
   dashboardSyncAt=now;
