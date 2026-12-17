@@ -1,7 +1,11 @@
-"""Per-user schedules. Render Free sleeps when idle, so an in-process timer can't
-work. GitHub Actions calls POST /api/cron/tick every ~20 min: it wakes the
-service, which looks at EVERY user's enabled schedules in Firestore and starts
-the ones that are due (in each user's own timezone)."""
+"""Server timer with an authenticated GitHub Actions backup."""
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
+from functools import partial
+
+import schedule_clock
 import secrets as pysecrets
 from datetime import datetime, timedelta
 from typing import Literal
@@ -52,7 +56,15 @@ def _own(uid: str, sid: str):
 def list_schedules(u: dict = Depends(current_user)):
     rows = [{**d.to_dict(), "id": d.id} for d in db.schedules().where("uid", "==", u["uid"]).stream()]
     rows.sort(key=lambda r: r.get("run_at", ""))
-    return {"timezone": db.get_user(u["uid"])["settings"]["timezone"], "schedules": rows}
+    tz = _tz(db.get_user(u["uid"])["settings"]["timezone"])
+    now = datetime.now(tz)
+    for row in rows:
+        row["next_run_at"] = None
+        if row.get("enabled"):
+            due, upcoming = schedule_clock.timing(row, now, GRACE)
+            row["next_run_at"] = (due or upcoming).isoformat()
+            row["due"] = bool(due)
+    return {"timezone": tz.key, "schedules": rows, "last_check": _last_check}
 
 
 @router.post("/api/schedules")
@@ -62,18 +74,26 @@ def create_schedule(body: ScheduleIn, u: dict = Depends(current_user)):
         raise HTTPException(400, f"Max {MAX_SCHEDULES_PER_USER} schedules")
     ref = db.schedules().document()
     ref.set({**body.model_dump(), "uid": u["uid"], "last_run_at": None, "created_at": db.now_iso()})
+    invalidate()
     return {"id": ref.id}
 
 
 @router.patch("/api/schedules/{sid}")
 def update_schedule(sid: str, body: ScheduleIn, u: dict = Depends(current_user)):
-    _own(u["uid"], sid).update(body.model_dump())
+    ref = _own(u["uid"], sid)
+    old = ref.get().to_dict() or {}
+    fields = body.model_dump()
+    if any(old.get(k) != fields[k] for k in ("enabled", "mode", "run_at")):
+        fields["active_from"] = db.now_iso()
+    ref.update(fields)
+    invalidate()
     return {"ok": True}
 
 
 @router.delete("/api/schedules/{sid}")
 def delete_schedule(sid: str, u: dict = Depends(current_user)):
     _own(u["uid"], sid).delete()
+    invalidate()
     return {"ok": True}
 
 
@@ -93,38 +113,87 @@ def _tz(name: str) -> ZoneInfo:
 def cron_tick(x_cron_secret: str = Header(default="")):
     if not config.CRON_SECRET or not pysecrets.compare_digest(x_cron_secret, config.CRON_SECRET):
         raise HTTPException(401, "bad cron secret")
-    storage.ping()                      # keeps the free Supabase project from pausing
-
-    tz_cache: dict[str, ZoneInfo] = {}
-    due: dict[str, list] = {}           # uid -> [schedule docs]
-    for d in db.schedules().where("enabled", "==", True).stream():
-        row = {**d.to_dict(), "id": d.id}
-        uid = row["uid"]
-        if uid not in tz_cache:
-            tz_cache[uid] = _tz(db.get_user(uid)["settings"]["timezone"])
-        tz = tz_cache[uid]
-        now = datetime.now(tz)
-        h, m = (int(x) for x in row["run_at"].split(":")[:2])
-        slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
-        if now < slot or now - slot > GRACE:
-            continue
-        last = row.get("last_run_at")
-        if last and datetime.fromisoformat(last).astimezone(tz) >= slot:
-            continue
-        due.setdefault(uid, []).append(row)
-
-    fired = []
-    for uid, rows in due.items():
-        steps = []
-        for r in rows:
-            for s in pipeline.MODE_STEPS[r.get("mode", "both")]:
-                if s not in steps:
-                    steps.append(s)
-        steps.sort(key=["boards", "search", "process", "send"].index)   # always find → process → send
-        if pipeline.start_user_run(uid, steps, trigger="schedule", mode="schedule"):
-            stamp = datetime.now(tz_cache[uid]).isoformat()
-            for r in rows:
-                db.schedules().document(r["id"]).update({"last_run_at": stamp})
-            fired.append(uid[:6])
+    count = check_due(force=True)
+    storage.ping()
     maintenance.daily()
-    return {"woken": True, "users_started": len(fired), "running": pipeline.any_running()}
+    return {"woken": True, "users_started": count, "running": pipeline.any_running()}
+
+
+_lock = threading.Lock()
+_changed = threading.Event()
+_next_scan = 0.0
+_last_check = None
+_log = logging.getLogger("uvicorn.error")
+
+
+def invalidate():
+    _changed.set()
+
+
+def check_due(force=False):
+    global _next_scan, _last_check
+    with _lock:
+        # Avoid re-reading all schedules every minute when none can be due.
+        if not force and not _changed.is_set() and time.time() < _next_scan:
+            return 0
+        _changed.clear()
+        _next_scan = 0
+        next_scan = time.time() + 600
+        zones, due = {}, {}
+        for snap in db.schedules().where("enabled", "==", True).stream():
+            row = snap.to_dict()
+            uid = row["uid"]
+            if uid not in zones:
+                zones[uid] = _tz(db.get_user(uid)["settings"]["timezone"])
+            try:
+                slot, upcoming = schedule_clock.timing(row, datetime.now(zones[uid]), GRACE)
+                next_scan = min(next_scan, upcoming.timestamp())
+                if slot:
+                    due.setdefault(uid, []).append(snap)
+            except (ValueError, KeyError, TypeError):
+                _log.exception("Invalid daily schedule %s", snap.id)
+
+        count = 0
+        for uid, snapshots in due.items():
+            try:
+                requested = {step for snap in snapshots
+                             for step in pipeline.MODE_STEPS[snap.to_dict().get("mode", "both")]}
+                steps = [s for s in ("boards", "search", "process", "send") if s in requested]
+                stamp = datetime.now(zones[uid]).isoformat()
+                client = db.fs()
+                if pipeline.start_user_run(
+                    uid, steps, trigger="schedule", mode="schedule",
+                    before_start=partial(schedule_clock.claim, client, snapshots, stamp),
+                    on_finish=partial(schedule_clock.finish, client, snapshots, stamp),
+                ):
+                    count += 1
+                else:
+                    next_scan = 0  # Busy with another run. Try again next minute.
+            except Exception:
+                next_scan = 0
+                _log.exception("Could not start scheduled run")
+        _next_scan = next_scan
+        _last_check = db.now_iso()
+        return count
+
+
+def _timer(stop):
+    while not stop.is_set():
+        try:
+            check_due()
+        except Exception:
+            _log.exception("Schedule check failed. Will retry next minute.")
+        stop.wait(60 - time.time() % 60)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = threading.Event()
+    invalidate()
+    worker = threading.Thread(target=_timer, args=(stop,), name="schedule-clock", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=2)

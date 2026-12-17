@@ -367,7 +367,7 @@ a.btn{text-decoration:none;color:var(--text)}
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="/config.js"></script>
-<script defer src="/static/app.js?v=19"></script>
+<script defer src="/static/app.js?v=20"></script>
 <script defer src="/static/features.js?v=3"></script>
 </head>
 <body>
@@ -541,9 +541,10 @@ a.btn{text-decoration:none;color:var(--text)}
 <!-- SCHEDULE -->
 <section class="view" id="v-sched">
   <div class="page-title">Schedule</div>
-  <div class="page-sub">Runs happen on the server, so they fire even when this tab is closed. Times use <b id="s-tz"></b> (change in Settings).</div>
+  <div class="page-sub">The server checks daily runs while awake, even with this tab closed. Times use <b id="s-tz"></b> (change in Settings).</div>
   <div class="panel">
     <div class="ph"><h2>Daily runs</h2><button class="btn sm primary" id="s-add">+ Add time</button></div>
+    <div class="pb sub" id="s-check" role="status"></div>
     <div id="s-rows"></div>
   </div>
   <div class="panel"><div class="pb sub">

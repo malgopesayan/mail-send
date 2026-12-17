@@ -464,7 +464,9 @@ def x_toggle_schedule(uid, a):
     s = _own_schedule(uid, a["schedule_id"])
     if s.get("mode") != a["mode"]:
         raise ToolError("the schedule changed since this was proposed - ask again")
-    db.schedules().document(s["id"]).update({"enabled": a["enabled"]})
+    if s.get("enabled") != a["enabled"]:
+        db.schedules().document(s["id"]).update({"enabled": a["enabled"], "active_from": db.now_iso()})
+        scheduler.invalidate()
     return "Schedule updated."
 
 
@@ -476,6 +478,7 @@ def p_delete_schedule(uid, a):
 def x_delete_schedule(uid, a):
     _own_schedule(uid, a["schedule_id"])
     db.schedules().document(a["schedule_id"]).delete()
+    scheduler.invalidate()
     return "Schedule deleted."
 
 

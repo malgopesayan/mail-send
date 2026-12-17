@@ -75,7 +75,7 @@ def any_running() -> bool:
 
 
 def start_user_run(uid: str, steps: list[str], trigger: str = "manual", mode: str = "",
-                   only: dict[str, str] | None = None) -> bool:
+                   only: dict[str, str] | None = None, *, before_start=None, on_finish=None) -> bool:
     """`only` = {job_id: fingerprint}: send exactly these drafts, unchanged (assistant approvals)."""
     st = state_for(uid)
     with _STATES_LOCK:
@@ -86,8 +86,15 @@ def start_user_run(uid: str, steps: list[str], trigger: str = "manual", mode: st
         st.steps = steps
         st.mode = mode or trigger
         st.started_at = db.now_iso()
-    st.add(f"▶ {trigger} run started: {' → '.join(steps)}", "head")
-    threading.Thread(target=_worker, args=(uid, steps, trigger, st, only), daemon=True).start()
+    try:
+        if before_start:
+            before_start()
+        st.add(f"▶ {trigger} run started: {' → '.join(steps)}", "head")
+        threading.Thread(target=_worker, args=(uid, steps, trigger, st, only, on_finish), daemon=True).start()
+    except Exception:
+        with _STATES_LOCK:
+            st.running = False
+        raise
     return True
 
 
@@ -101,7 +108,7 @@ def stop_run(uid: str) -> bool:
     return True
 
 
-def _worker(uid, steps, trigger, st: RunState, only=None):
+def _worker(uid, steps, trigger, st: RunState, only=None, on_finish=None):
     stats, status = {}, "done"
     started = st.started_at
     ctx = None
@@ -130,6 +137,11 @@ def _worker(uid, steps, trigger, st: RunState, only=None):
                              "started_at": started, "finished_at": db.now_iso(), "log": tail})
         except Exception as exc:  # noqa: BLE001
             print(f"[pipeline] could not save run record: {exc}")
+        if on_finish:
+            try:
+                on_finish(status)
+            except Exception as exc:
+                print(f"[pipeline] could not save schedule status: {exc}")
         st.running = False
         if trigger == "schedule":
             text = f"Job Mailer run {status}: {summary}"

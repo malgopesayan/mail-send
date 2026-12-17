@@ -10,7 +10,7 @@ Gmail account, resume, profile, jobs and schedules — all editable from **Setti
 | Per-user API keys + Gmail token | Firestore, **encrypted** with `ENCRYPTION_KEY`; browser only sees masked values |
 | Screenshots + resume files | Supabase Storage (free plan), path `<bucket>/<uid>/…` |
 | Backend | FastAPI on Render Free |
-| Timer | GitHub Actions → `/api/cron/tick` every 20 min (runs every user's due schedules) |
+| Timer | Server timer every minute while awake, with GitHub Actions as backup |
 
 ## What's new
 
@@ -113,7 +113,12 @@ Optionally set `ALLOWED_EMAILS=you@gmail.com,friend@gmail.com` to restrict who c
 Push this folder to GitHub → Render → New → Blueprint (uses `render.yaml`) → fill the env vars from `.env.example`
 (`APP_BASE_URL` = your Render URL). Open the URL, sign in with Google, finish the checklist on the dashboard.
 
-### 6. GitHub Actions timer
+### 6. Daily scheduler and GitHub Actions backup
+FastAPI checks on startup and at minute boundaries while running. It skips unnecessary Firestore scans until the next due time, a local schedule change, or ten minutes have passed. Keep one worker. If the host sleeps, use an external GET to `/api/healthz` every 10 minutes to keep it awake. The health endpoint itself does not start jobs.
+
+After a restart, unclaimed times within `SCHEDULE_GRACE_MIN` (default 90 minutes) can still start. New or rescheduled jobs do not backfill earlier minutes. Both triggers claim each due schedule before starting work. Interrupted runs are not automatically replayed because they may already have sent mail. Check Console for the run history if a start has no recorded outcome.
+
+
 Repo → Settings → Secrets → `APP_URL` (e.g. `https://job-mailer.onrender.com`) and `CRON_SECRET`.
 `.github/workflows/cron.yml` wakes Render, starts due schedules and stays pinging until runs finish
 (so Render doesn't sleep mid-run).

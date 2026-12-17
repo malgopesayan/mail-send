@@ -30,7 +30,7 @@ import storage
 import tracker
 from auth import current_user
 
-app = FastAPI(title="Job Mailer v2")
+app = FastAPI(title="Job Mailer v2", lifespan=scheduler.lifespan)
 
 @app.exception_handler(ResourceExhausted)
 async def quota_exhausted(request, exc):
@@ -238,6 +238,8 @@ def save_settings(body: SettingsIn, u: dict = Depends(current_user)):
         out["settings"] = d
     if out:
         db.update_user(u["uid"], out)
+        if "timezone" in d:
+            scheduler.invalidate()
     return _public_state(u["uid"], db.get_user(u["uid"]))
 
 

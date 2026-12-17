@@ -568,13 +568,42 @@ $('#post-extract').onclick = () => busy($('#post-extract'), async()=>{
 
 /* ---------- schedule ---------- */
 const MODES = [['search','Find jobs'],['send','Read screenshots + send'],['both','Everything'],['boards','Company boards']];
-async function loadSched(){ try{ const d = await api('/api/schedules'); $('#s-tz').textContent=d.timezone;
+function scheduleStatus(s, format){
+  const next = !s.enabled ? 'Paused' : s.due ? 'Due now' : 'Next run '+format(s.next_run_at);
+  const last = s.last_run_at ? 'Last start '+format(s.last_run_at) : 'No previous start';
+  const state = {running:'Started',done:'Completed',error:'Failed',stopped:'Stopped',partial:'Partial'};
+  return [next,last,state[s.last_status]].filter(Boolean).join(' · ');
+}
+let scheduleRequest=0;
+async function loadSched(statusOnly=false){
+  const request=++scheduleRequest, uid=auth?.currentUser?.uid;
+  try{
+    const d=await api('/api/schedules');
+    if(request!==scheduleRequest || uid!==auth?.currentUser?.uid) return;
+    const fmt=new Intl.DateTimeFormat('en-IN',{timeZone:d.timezone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false});
+    const format=value=>value ? fmt.format(new Date(value)) : 'pending';
+    $('#s-tz').textContent=d.timezone;
+    $('#s-check').textContent='Last server check · '+format(d.last_check);
+    if(statusOnly){
+      for(const row of $$('#s-rows .srow')){
+        const saved=d.schedules.find(s=>s.id===row.dataset.id);
+        if(saved) row.querySelector('.last').textContent=scheduleStatus(saved,format);
+      }
+      return;
+    }
   $('#s-rows').innerHTML = d.schedules.length ? d.schedules.map(s=>`<div class="srow" data-id="${esc(s.id)}">
     <input type="text" class="s-l" value="${esc(s.label)}"><input type="time" class="s-t" value="${esc(s.run_at)}">
     <select class="s-m">${MODES.map(([v,l])=>`<option value="${v}" ${s.mode===v?'selected':''}>${l}</option>`).join('')}</select>
     <label class="check"><input type="checkbox" class="s-o" ${s.enabled?'checked':''}> on</label>
     <span class="row"><button class="btn sm" data-ss>Save</button><button class="btn sm danger" data-sd>Delete</button></span>
-    <div class="last">last run: ${s.last_run_at?new Date(s.last_run_at).toLocaleString():'never'}</div></div>`).join('') : '<div class="empty"><b>No schedules</b>Add a time to run automatically every day.</div>'; }catch(e){} }
+    <div class="last">${esc(scheduleStatus(s,format))}</div></div>`).join('') : '<div class="empty"><b>No schedules</b>Add a time to run automatically every day.</div>';
+  } catch(e){
+    if(request===scheduleRequest && uid===auth?.currentUser?.uid) $('#s-check').textContent='Could not refresh schedules. '+e.message;
+  }
+}
+setInterval(()=>{
+  if(view==='sched' && !document.hidden && ME && auth?.currentUser && Date.now()>=dashboardRetryAt) loadSched(true);
+},60000);
 $('#s-add').onclick = async () => { try{ await api('/api/schedules',{method:'POST',body:{label:'Daily run',run_at:'10:00',mode:'both',enabled:true}}); loadSched(); }catch(e){ toast(e.message,'bad'); } };
 $('#s-rows').onclick = async e => { const r=e.target.closest('.srow'); if(!r) return; const id=r.dataset.id;
   if(e.target.closest('[data-ss]')){ try{ await api('/api/schedules/'+id,{method:'PATCH',body:{label:r.querySelector('.s-l').value||'Run',run_at:r.querySelector('.s-t').value,mode:r.querySelector('.s-m').value,enabled:r.querySelector('.s-o').checked}}); toast('Saved','good'); loadSched(); }catch(x){ toast(x.message,'bad'); } }
